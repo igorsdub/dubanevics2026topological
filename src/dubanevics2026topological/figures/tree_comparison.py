@@ -23,7 +23,7 @@ from ._charts import (
     tree_population,
 )
 from ._top_histogram import count_axis_limit
-from .labels import graph_label
+from ..labels import graph_label
 from .palette import THRESHOLD_GREY
 from .slide_tree import (
     slide_stop_overrides,

@@ -26,7 +26,6 @@ from . import (
     dataset_input_path,
     dedupe_by_resolved,
     get_run_context,
-    hash_sources,
     load_settings,
     require_files,
     split_declared_inputs,
@@ -594,9 +593,10 @@ def peak_stage(settings: dict[str, Any], *, context: Any | None = None) -> Stage
     """Declare the peak uncertainty checkpoint: scientific settings, inputs and code.
 
     The settings are the parsed config values the checkpoint reads (the dataset
-    section and the two thresholds) and the hashes of its code, not the bytes of
+    section, the two thresholds and the candidate selection), not the bytes of
     ``config/analysis.toml``, so ``n_jobs`` and ``chunk_size`` never reach the
-    fingerprint. ``project_stage`` strips any scheduling key that is declared.
+    fingerprint. The hashes of this project's code files are a label on the
+    provenance, never part of the key. ``project_stage`` strips any scheduling key that is declared.
     """
     # Imported here because ``stages`` itself imports the helper in this package.
     import dubanevics2026topological as _package
@@ -633,6 +633,17 @@ def peak_stage(settings: dict[str, Any], *, context: Any | None = None) -> Stage
         ]
     )
     require_files([*named_inputs.values(), *code], "peak uncertainty inputs")
+    # Code files are a label, never a key. Topographer's files cannot be named
+    # install-independently: they sit outside ROOT in an editable or global install
+    # and under ``ROOT/.venv/.../site-packages`` in the default layout. Only this
+    # project's own files are listed.
+    local_code = [
+        p
+        for p in code
+        if p.resolve().is_relative_to(ROOT.resolve())
+        and not {".venv", "site-packages"}
+        & set(p.resolve().relative_to(ROOT.resolve()).parts)
+    ]
     # Only now hash an input outside the repository: a missing one was reported above.
     inputs, outside_inputs = split_declared_inputs(named_inputs, ROOT)
     return project_stage(
@@ -655,10 +666,9 @@ def peak_stage(settings: dict[str, Any], *, context: Any | None = None) -> Stage
                 ),
             },
             **({"outside_input_sha256": outside_inputs} if outside_inputs else {}),
-            "sources": hash_sources(code),
-            "topographer_version": getattr(topographer, "__version__", None),
         },
         inputs=inputs,
+        code=local_code,
         root=ROOT,
     )
 

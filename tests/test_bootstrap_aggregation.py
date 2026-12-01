@@ -150,7 +150,7 @@ def test_legacy_chunk_directory_restores_without_draws_or_manifest_changes(
     }
     assert chunk_directory(current, tmp_path) == directory
 
-    monkeypatch.setenv("FITNESSTREE_BOOTSTRAP_NO_DRAW", "1")
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW", "1")
 
     def refuse_draw(*args, **kwargs):
         raise AssertionError("unexpected draw")

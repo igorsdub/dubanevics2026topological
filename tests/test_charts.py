@@ -744,7 +744,7 @@ def test_overlay_colorbar_layers_horizontal_legend_at_pixel_anchor():
         alt.Chart(pl.DataFrame({"a": [1.0]})).mark_point().encode(x="a:Q")
     ).properties(width=420, height=250)
     legend = horizontal_count_legend(
-        {"legend_length": 55, "branch_count_title": "Count"},
+        {"legend_length": 200, "branch_count_title": "Count"},
         (1.0, 1000.0),
         zero_color="#737373",
     )
@@ -758,7 +758,7 @@ def test_overlay_colorbar_layers_horizontal_legend_at_pixel_anchor():
     texts = _legend_marks(legend_spec, "text")
     # Title above the bar, then swatch and tick labels below it.
     assert texts[0]["text"] == "Count"
-    assert {mark["text"] for mark in texts} >= {"0", "1", "10", "100", "1,000"}
+    assert {mark["text"] for mark in texts} >= {"0", "1", "10", "100", "1K"}
     assert texts[0]["y"] == 8
     assert all(mark["y"] > texts[0]["y"] for mark in texts[1:])
     rects = _legend_marks(legend_spec, "rect")
@@ -773,7 +773,7 @@ def test_overlay_colorbar_layers_horizontal_legend_at_pixel_anchor():
     # The whole legend (swatches plus bar) is centred at x_fraction * width.
     assert texts[0]["x"] == pytest.approx(0.5 * 420)  # the title marks the centre
     assert swatch_left < bar_left < bar_right
-    assert bar_right - bar_left == pytest.approx(55)
+    assert bar_right - bar_left == pytest.approx(200)
     # The source legend keeps its local frame; the overlay works on a copy.
     assert legend.width != alt.Undefined
 
@@ -984,8 +984,23 @@ def test_tree_chart_stacks_overlays_labels_stop_crosses_and_star_in_order(
         < min(key)
         < min(star)
     )
-    # The wild-type label is the last mark of all.
-    assert marks[-1]["type"] == "text"
+    # The key names the wild type, so the star is the last mark of all and has no
+    # "WT" text beside it; without a key the label is the last mark.
+    assert marks[-1]["shape"] == charts.FIVE_POINT_STAR
+    assert marks[-1]["type"] != "text"
+    bare = charts.tree_chart(
+        PlotData(edges, edges, pl.DataFrame()),
+        tree_analysis,
+        SimpleNamespace(scalar_domain=(0.0, 1.0)),
+        {"tree": {"width": 420, "height": 250}},
+        {},
+        (1.0, 2.0),
+        linked=False,
+        annotated=True,
+        annotation_key=False,
+    )
+    bare_marks = list(_marks_bottom_to_top(bare.to_dict()))
+    assert bare_marks[-1]["type"] == "text"
 
 
 def test_functional_threshold_text_prints_the_registry_display_text_as_given():
@@ -995,7 +1010,7 @@ def test_functional_threshold_text_prints_the_registry_display_text_as_given():
 
 
 @pytest.mark.parametrize(
-    ("graph", "heading"), [("published", "Papkou"), ("candidate", "Topographer + FDR")]
+    ("graph", "heading"), [("published", "Papkou"), ("candidate", "Topographer-FDR")]
 )
 def test_population_subtitle_is_read_from_the_registry_not_recomputed(graph, heading):
     quantities = label_quantities()
@@ -1138,7 +1153,7 @@ def test_persistence_legend_is_inside_the_diagram_bottom_right_one_entry_per_lin
     marks = [layer.to_dict()["mark"] for layer in layers]
     labels = [mark for mark in marks if mark["text"] not in {"▲", "▽", "★"}]
     # Peak, then stop codon, then wild type: one entry per line, never a valley.
-    assert [mark["text"] for mark in labels] == ["peak", "Stop codon containing peaks", "wild type"]
+    assert [mark["text"] for mark in labels] == ["peaks", "Stop codon containing peaks", "wild type"]
     ys = [mark["y"] for mark in labels]
     assert ys == [250 - 10 - 19 * step for step in (2, 1, 0)]
     # One left-aligned block whose right edge sits 10 px inside the right edge.
@@ -1158,17 +1173,17 @@ def test_persistence_legend_leaves_out_the_entries_a_diagram_does_not_draw():
         return [
             layer.to_dict()["mark"]["text"]
             for layer in layers
-            if layer.to_dict()["mark"]["text"] not in {"▲", "▼", "★"}
+            if layer.to_dict()["mark"]["text"] not in {"▲", "▼", "★", "●"}
         ]
 
-    assert labels(stop_codon=False) == ["peak"]
+    assert labels(stop_codon=False) == ["peaks"]
     assert labels(peak=False, stop_codon=False, synonymous=True) == [
-        "synonymous leaves"
+        "synonymous"
     ]
     assert labels(peak=False, stop_codon=False) == []
     # The valley entry is opt-in (the full-graph figures only), never a default.
     assert "valley" not in labels(wild_type=True, synonymous=True)
-    assert labels(valley=True) == ["peak", "valley", "Stop codon containing peaks"]
+    assert labels(valley=True) == ["peaks", "valley", "Stop codon containing peaks"]
 
 
 def test_stop_marker_size_is_one_configured_value_on_every_tree_figure():
@@ -1229,7 +1244,7 @@ def test_biology_and_full_graph_tree_stop_layers_share_the_configured_size():
         {"x": [0.0], "y": [0.5], "dna_sequence": ["A"], "aa_sequence": ["K"]}
     )
     sizes = []
-    for figure_id in ("study_tree_persistence_biology", "full_tree_persistence"):
+    for figure_id in ("published_tree_persistence_biology", "full_tree_persistence"):
         rendering = {**config["rendering"], **config["figures"].get(figure_id, {})}
         sizes.append(stop_tree_points_layer(points, rendering).to_dict()["mark"]["size"])
     assert sizes == [config["rendering"]["stop_codon_tree_size"]] * 2
@@ -1242,7 +1257,7 @@ def test_persistence_legend_inset_y_lifts_the_block_without_moving_its_right_edg
     labels = [
         layer.to_dict()["mark"]
         for layer in layers
-        if layer.to_dict()["mark"]["text"] in {"peak", "Stop codon containing peaks"}
+        if layer.to_dict()["mark"]["text"] in {"peaks", "Stop codon containing peaks"}
     ]
     assert [mark["y"] for mark in labels] == [250 - 30 - 19, 250 - 30]
 
@@ -1390,3 +1405,185 @@ def test_the_shipped_default_allows_peaks_and_valleys_only():
         (Path(__file__).parents[1] / "config" / "figures.toml").read_text()
     )
     assert config["rendering"]["stop_codon_tree_node_kinds"] == ["maximum", "minimum"]
+
+
+def test_persistence_legend_counts_the_named_entries_and_draws_a_teal_triangle():
+    from dubanevics2026topological.figures import palette
+    from dubanevics2026topological.figures._charts import persistence_legend_layers
+
+    layers = persistence_legend_layers(
+        250,
+        250,
+        {},
+        valley=True,
+        synonymous=True,
+        wild_type=True,
+        encoded=True,
+        counts={"peak": 12, "valley": 7},
+    )
+    marks = [layer.to_dict()["mark"] for layer in layers]
+    labels = [m["text"] for m in marks if m["text"] not in {"▲", "▼", "★", "×", "●"}]
+    # Entries in order; only the named ones carry a count.
+    assert labels == [
+        "peaks (12)",
+        "valley (7)",
+        "synonymous",
+        "≥1 stop",
+        "wild type",
+    ]
+    glyphs = [(m["text"], m["color"]) for m in marks if m["text"] in {"▲", "▼", "★", "×", "●"}]
+    assert glyphs[2] == ("●", palette.SYNONYMOUS_TEAL)  # the key swatch is a circle
+
+
+def test_persistence_legend_counts_use_a_thousands_separator():
+    from dubanevics2026topological.figures._charts import persistence_legend_layers
+
+    layers = persistence_legend_layers(
+        250, 250, {}, valley=True, counts={"peak": 4055, "valley": 8196}
+    )
+    texts = [layer.to_dict()["mark"]["text"] for layer in layers]
+    assert "peaks (4,055)" in texts and "valley (8,196)" in texts
+
+
+def test_persistence_legend_pair_counts_print_peaks_then_valleys():
+    from dubanevics2026topological.figures._charts import persistence_legend_layers
+
+    layers = persistence_legend_layers(
+        250,
+        250,
+        {},
+        valley=True,
+        synonymous=True,
+        counts={"synonymous": (865, 1234), "stop_codon": (497, 8)},
+    )
+    texts = [layer.to_dict()["mark"]["text"] for layer in layers]
+    assert "synonymous (865 / 1,234)" in texts
+    assert "≥1 stop codon (497 / 8)" in texts or "Stop codon containing peaks (497 / 8)" in texts
+
+
+def test_wild_type_layers_draw_the_text_only_on_request():
+    from dubanevics2026topological.figures._charts import wild_type_layers
+
+    analysis = SimpleNamespace(
+        wild_type_marker_table=pl.DataFrame(
+            {
+                "dna_sequence": ["A"],
+                "aa_sequence": ["K"],
+                "marker_label": ["WT"],
+                "x": [0.0],
+                "y": [0.0],
+            }
+        )
+    )
+    assert [l.to_dict()["mark"]["type"] for l in wild_type_layers(analysis, {})] == [
+        "point",
+        "text",
+    ]
+    assert [
+        l.to_dict()["mark"]["type"] for l in wild_type_layers(analysis, {}, label=False)
+    ] == ["point"]
+
+
+def test_count_bar_ticks_follow_one_thinning_rule():
+    from dubanevics2026topological.figures._branch_count_style import (
+        count_tick_label,
+        count_ticks_for,
+        minimum_count_bar_length,
+    )
+
+    assert [count_tick_label(v) for v in (1, 10, 100, 1000, 10000)] == [
+        "1", "10", "100", "1K", "10K",
+    ]
+    # A long bar keeps every tick; the shipped short bar keeps 1, 100, 10K.
+    assert count_ticks_for(10000, 200, 15) == [1, 10, 100, 1000, 10000]
+    assert count_ticks_for(10000, 88, 15) == [1, 100, 10000]
+    # The full graph (largest count 135K) reads the same on the shipped bar.
+    assert count_ticks_for(135000, 88, 15) == [1, 100, 10000]
+    assert count_ticks_for(20000, 88, 15) == [1, 100, 10000]
+    assert count_ticks_for(1, 88, 15) == [1]
+    assert 87 < minimum_count_bar_length(15) <= 88
+    # At 72 px the 100 and 10K labels sit under 8 px apart, so the thinning falls back to 1 and 1K.
+    assert count_ticks_for(135000, 72, 15) == [1, 1000]
+
+
+def test_stop_and_synonymous_keys_carry_their_counts():
+    from dubanevics2026topological.figures._charts import (
+        annotation_legend,
+        peak_stop_count,
+        persistence_legend_layers,
+    )
+
+    points = pl.DataFrame(
+        {
+            "dna_sequence": ["A", "B", "B", "C"],
+            "display_event": ["maximum", "maximum", "maximum", "minimum"],
+        }
+    )
+    # Peaks whose own sequence has a stop: distinct maxima, never a valley.
+    assert peak_stop_count(points) == 2
+    assert peak_stop_count(points.clear()) == 0
+    key = annotation_legend(
+        300, 200, {}, wild_type=False, stop_label="≥1 stop", stop_count=2
+    ).to_dict()
+    assert [layer["mark"]["text"] for layer in key["layer"]] == ["×", "≥1 stop (2)"]
+    layers = persistence_legend_layers(
+        250,
+        250,
+        {},
+        wild_type=False,
+        synonymous=True,
+        stop_label="≥1 stop",
+        counts={"peak": 9, "stop_codon": 2, "synonymous": 3},
+    )
+    texts = [layer.to_dict()["mark"]["text"] for layer in layers]
+    assert [t for t in texts if t not in {"▲", "×", "●"}] == [
+        "peaks (9)",
+        "synonymous (3)",
+        "≥1 stop (2)",
+    ]
+
+
+def test_persistence_legend_synonymous_label_override_is_opt_in():
+    from dubanevics2026topological.figures._charts import persistence_legend_layers
+
+    def texts(rendering):
+        layers = persistence_legend_layers(
+            250, 250, rendering, valley=True, synonymous=True, encoded=True,
+            counts={"synonymous": (865, 1642)},
+        )
+        return [layer.to_dict()["mark"]["text"] for layer in layers]
+
+    assert "synonymous (865 / 1,642)" in texts({})
+    assert "syn. (865 / 1,642)" in texts({"persistence_legend_synonymous_label": "syn."})
+
+
+def test_persistence_legend_arial_width_right_anchors_the_widest_line():
+    import math
+
+    from dubanevics2026topological.figures._charts import (
+        _arial_text_width,
+        persistence_legend_layers,
+    )
+
+    rendering = {
+        "persistence_legend_font_size": 14,
+        "persistence_legend_inset_x": 3,
+        "persistence_legend_synonymous_label": "syn.",
+        "persistence_legend_text_width": "arial",
+    }
+    kwargs = dict(
+        valley=True, synonymous=True, encoded=True,
+        counts={"synonymous": (865, 1642), "stop_codon": (497, 8)},
+    )
+    layers = persistence_legend_layers(250, 250, rendering, **kwargs)
+    marks = [layer.to_dict()["mark"] for layer in layers]
+    labels = [m for m in marks if m["text"] not in {"▲", "▼", "●", "×"}]
+    assert len({m["x"] for m in labels}) == 1  # one shared start x
+    ends = [m["x"] + math.ceil(_arial_text_width(m["text"], 14)) for m in labels]
+    assert max(ends) == 250 - 3
+    # The default estimate is unchanged: wider than the real text, so the block ends short.
+    default = persistence_legend_layers(
+        250, 250, {"persistence_legend_font_size": 14, "persistence_legend_inset_x": 3}, **kwargs
+    )
+    default_x = [l.to_dict()["mark"]["x"] for l in default][1]
+    assert default_x < labels[0]["x"]

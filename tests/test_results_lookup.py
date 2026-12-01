@@ -4,9 +4,11 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from dubanevics2026topological.build.ridge_entropy_product import _ridges_for
 from dubanevics2026topological.results.context import RunContext
 from dubanevics2026topological.results.hashing import compute_scientific_hash
 from dubanevics2026topological.results.labels import format_label
@@ -211,10 +213,18 @@ def test_deduplication_respects_parent_identity_not_dict_order(tmp_path: Path) -
     context = _context(tmp_path)
     _write_product(context, directory_name="prod-a")
     _write_product(context, directory_name="prod-b")
-    paths = [context.output_root / "bootstrap" / name / "manifest.json"
-             for name in ("prod-a", "prod-b")]
-    parent = {"product_type": "tree", "label": "tree-a", "scientific_id_sha256": "a" * 64}
-    for path, ref in zip(paths, (parent, dict(reversed(list(parent.items())))), strict=True):
+    paths = [
+        context.output_root / "bootstrap" / name / "manifest.json"
+        for name in ("prod-a", "prod-b")
+    ]
+    parent = {
+        "product_type": "tree",
+        "label": "tree-a",
+        "scientific_id_sha256": "a" * 64,
+    }
+    for path, ref in zip(
+        paths, (parent, dict(reversed(list(parent.items())))), strict=True
+    ):
         manifest = json.loads(path.read_text())
         manifest["parents"] = [ref]
         path.write_text(json.dumps(manifest))
@@ -227,7 +237,9 @@ def test_deduplication_respects_parent_identity_not_dict_order(tmp_path: Path) -
         load("bootstrap", context=context)
 
 
-def test_a_product_published_to_processed_is_found_and_deduplicated(tmp_path: Path) -> None:
+def test_a_product_published_to_processed_is_found_and_deduplicated(
+    tmp_path: Path,
+) -> None:
     context = _context(tmp_path)
     label = _write_product(context, directory_name="staged")
     shutil.copytree(
@@ -243,3 +255,91 @@ def test_a_product_published_to_processed_is_found_and_deduplicated(tmp_path: Pa
 def test_a_missing_product_names_the_recipes(tmp_path: Path) -> None:
     with pytest.raises(MissingProductError, match="just all.*just fetch-data"):
         load("bootstrap", context=_context(tmp_path))
+
+
+_RIDGES_PARAMS = {
+    "thr": "published",
+    "fdr": "by",
+    "q": 0.05,
+    "draws": 10000,
+    "seed": 20261019,
+    "tree": "band",
+    "bandq": 0.95,
+}
+
+
+def _write_ridges(
+    context: RunContext, tree_sha: str, code: str, *, roots: tuple[str, ...]
+) -> str:
+    """One ridges product of the same state; ``code`` moves its identity, ``tree_sha`` its parent."""
+    identity = {**_RIDGES_PARAMS, "state": "published_by_band", "code_digest": code}
+    digest, short = compute_scientific_hash(
+        "ridges", identity, parent_scientific_ids=[tree_sha]
+    )
+    for root in roots:
+        base = context.output_root if root == "output" else context.processed_root
+        directory = base / "ridges" / f"ridges__{short}"
+        directory.mkdir(parents=True)
+        (directory / "summary.json").write_text("{}", encoding="utf-8")
+        write_manifest(
+            Manifest(
+                product_type="ridges",
+                scientific_identity=identity,
+                scientific_id_sha256=digest,
+                parents=[
+                    {
+                        "product_type": "tree",
+                        "label": "tree",
+                        "scientific_id_sha256": tree_sha,
+                    }
+                ],
+                data_provenance={},
+                artifacts={
+                    "summary.json": {
+                        "sha256": hashlib.sha256(b"{}").hexdigest(),
+                        "size_bytes": 2,
+                    }
+                },
+                run_fields={},
+                code_provenance={},
+                environment={},
+                created_at="2026-01-01T00:00:00Z",
+                evidence_availability={
+                    "checkpoint_present": True,
+                    "distances_present": True,
+                    "chunks_present": False,
+                },
+            ),
+            directory,
+        )
+    return digest
+
+
+def _ridges_label() -> str:
+    return format_label("ridges", _RIDGES_PARAMS)
+
+
+def test_ridges_resolve_by_the_current_tree_not_by_hashless_label(
+    tmp_path: Path,
+) -> None:
+    context = _context(tmp_path)
+    old_tree, new_tree = "a" * 64, "b" * 64
+    _write_ridges(context, old_tree, "old", roots=("output", "processed"))
+    new_digest = _write_ridges(context, new_tree, "new", roots=("output",))
+
+    with pytest.raises(AmbiguousParentError):
+        load("ridges", _ridges_label(), context=context)
+
+    tree = SimpleNamespace(manifest=SimpleNamespace(scientific_id_sha256=new_tree))
+    found = _ridges_for(context, tree, _RIDGES_PARAMS)
+    assert found.manifest.scientific_id_sha256 == new_digest
+
+
+def test_stale_only_ridges_fail_as_stale_not_ambiguous(tmp_path: Path) -> None:
+    context = _context(tmp_path)
+    _write_ridges(context, "a" * 64, "old", roots=("output", "processed"))
+    tree = SimpleNamespace(manifest=SimpleNamespace(scientific_id_sha256="b" * 64))
+    with pytest.raises(
+        MissingProductError, match="stale or missing.*just ridges-product"
+    ):
+        _ridges_for(context, tree, _RIDGES_PARAMS)

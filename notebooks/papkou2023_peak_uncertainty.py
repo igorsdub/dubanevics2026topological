@@ -73,7 +73,7 @@ def _(mo, peak_data):
     # Threshold-landscape peak uncertainty
 
     The figure compares fitness relative to the wild type with each sequence's
-    pooled standard error (ADR 2026-10-22-pooled-standard-error-for-bootstrap), one panel per analysis variant (rows Published graph and Candidate graph, columns Nominal and BY q = 0.05); the wild type is the
+    pooled standard error (ADR 2026-10-22-pooled-standard-error-for-bootstrap), one panel per analysis variant (columns Papkou graph and Topographer graph, rows No FDR and FDR); the wild type is the
     point at fitness 0. Black triangles are raw-fitness local maxima; gray points
     are the other measured sequences. The dashed line marks the landscape's
     functional threshold. A sequence is a local maximum when no neighbour has

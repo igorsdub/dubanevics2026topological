@@ -17,7 +17,6 @@ from dubanevics2026topological.results.context import (
     ENV_FONT_DIR,
     ENV_HOST,
     ENV_N_JOBS,
-    ENV_OUTPUT_LEGACY,
     ENV_OUTPUT_ROOT,
     ENV_PROCESSED_ROOT,
     ENV_RAW_DIR,
@@ -85,11 +84,10 @@ def test_construction_from_environment_variables(tmp_path: Path) -> None:
     assert ctx.no_draw_allowed is True
 
 
-def test_legacy_output_env_var(tmp_path: Path) -> None:
-    """Legacy OUTPUT environment variable is honoured when FITNESSTREE_OUTPUT_ROOT is not set."""
-    out = tmp_path / "legacy_output"
-    ctx = RunContext(env={ENV_OUTPUT_LEGACY: str(out)})
-    assert ctx.output_root == out.resolve()
+def test_bare_output_env_var_is_not_read(tmp_path: Path) -> None:
+    """The generic OUTPUT variable is no longer an alias for the output root."""
+    ctx = RunContext(env={"OUTPUT": str(tmp_path / "ignored")})
+    assert ctx.output_root == RunContext(env={}).output_root
 
 
 def test_explicit_arguments_override_environment(tmp_path: Path) -> None:
@@ -138,7 +136,7 @@ def test_env_vars_and_activated(tmp_path: Path) -> None:
 
     ev = ctx.env_vars()
     assert ev[ENV_OUTPUT_ROOT] == str(out.resolve())
-    assert ev[ENV_OUTPUT_LEGACY] == str(out.resolve())
+    assert "OUTPUT" not in ev
     assert ev[ENV_PROCESSED_ROOT] == str(processed.resolve())
     assert ev[ENV_HOST] == "cluster"
     assert ev[ENV_RUN_ID] == "999"
@@ -174,15 +172,15 @@ def test_invalid_n_jobs_environment_is_rejected(invalid: str) -> None:
         n_jobs_override,
     )
 
-    with pytest.raises(ValueError, match="FITNESSTREE_N_JOBS"):
+    with pytest.raises(ValueError, match="DUBANEVICS2026TOPOLOGICAL_N_JOBS"):
         RunContext(env={ENV_N_JOBS: invalid})
-    with pytest.raises(ValueError, match="FITNESSTREE_N_JOBS"):
+    with pytest.raises(ValueError, match="DUBANEVICS2026TOPOLOGICAL_N_JOBS"):
         n_jobs_override(environ={ENV_N_JOBS: invalid})
 
 
 @pytest.mark.parametrize("invalid", [0, -1, 2.5, True, "+2"])
 def test_invalid_explicit_n_jobs_is_rejected(invalid: object) -> None:
-    with pytest.raises(ValueError, match="FITNESSTREE_N_JOBS"):
+    with pytest.raises(ValueError, match="DUBANEVICS2026TOPOLOGICAL_N_JOBS"):
         RunContext(worker_concurrency=invalid)  # type: ignore[arg-type]
 
 

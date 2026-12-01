@@ -669,8 +669,8 @@ a peak-by-peak comparison of the two runs was made when the 10,000-draw run was 
 | Item | Value |
 | :--- | :--- |
 | Network | Papkou Candidate clamped network, 104,665 sequences |
-| Topographer | tag `v0.5.0` (0.5.0), pinned in `pyproject.toml` `[tool.uv.sources]` (the 10,000-draw run itself used a development merge commit that precedes the release) |
-| barseqfit | tag `v0.2.0` (0.2.0), same place (the run itself used a development merge commit that precedes the release) |
+| Topographer | tag `v0.5.0` (0.5.0; the repository now pins the metadata-only re-release `v0.5.1`), pinned in `pyproject.toml` `[tool.uv.sources]` (the 10,000-draw run itself used a development merge commit that precedes the release) |
+| barseqfit | tag `v0.2.0` (0.2.0; now pinned as `v0.2.1`, metadata-only), same place (the run itself used a development merge commit that precedes the release) |
 | Bootstrap | `n_replicates` 10000, `seed` 20261019, `core_threshold` 0.95, `band_quantile` 0.95, `n_jobs` 8 |
 
 The 2026-10-17 1,000-draw run used the development pull-request heads of
@@ -883,7 +883,7 @@ tree with 42 peaks), `papkou2023_bootstrap_core_tree` (supplementary: core rule,
 
 1. Steps A and B merged with their tests and ADRs; pins bumped in C.
 2. `just bootstrap-smoothed-tree` runs on Papkou with
-   `PAPKOU2023_BARSEQ_EXPORT` set, fails closed on any non-converged sequence,
+   `BARSEQFIT_EXPORT` set, fails closed on any non-converged sequence,
    and writes every artefact listed in C2, for both `real` and `flat`.
 3. The identity check (C1.4) and the identical-tree check (C2.3) pass on Papkou.
 4. All three figures build via `just`, and the inventory lists them.

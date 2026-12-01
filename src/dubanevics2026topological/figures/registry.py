@@ -94,6 +94,9 @@ from .papkou_agreement import (
     build_papkou_agreement_figure,
 )
 from .peak_pair_figures import (
+    COMBINED_ID as PEAK_PAIR_COMBINED_ID,
+)
+from .peak_pair_figures import (
     DIRECT_VIA_ID as PEAK_PAIR_DIRECT_VIA_ID,
 )
 from .peak_pair_figures import (
@@ -104,6 +107,7 @@ from .peak_pair_figures import (
 )
 from .peak_pair_figures import (
     build_peak_pair_direct_via_saddle_figure,
+    build_peak_pair_distances_combined_figure,
     build_peak_pair_hamming_fitness_scatter_figure,
     build_peak_pair_matrices_figure,
 )
@@ -111,11 +115,18 @@ from .peak_rank import PEAK_RANK_IDS, build_peak_rank_figure
 from .peak_uncertainty import build_peak_uncertainty_figure
 from .reflected_fdr_trees import build_reflected_fdr_trees_figure
 from .split_tree import build_split_tree_figure
-from .study_tree_persistence_biology import (
-    build_study_tree_persistence_biology_figure,
+from .stop_codon_fitness import BY_POSITION_ID as STOP_CODON_BY_POSITION_ID
+from .stop_codon_fitness import GRID_ID as STOP_CODON_GRID_ID
+from .stop_codon_fitness import (
+    build_stop_codon_fitness_by_position_figure,
+    build_stop_codon_fitness_grid_figure,
+    peak_sequences_of,
 )
-from .study_tree_persistence_metrics import (
-    build_study_tree_persistence_metrics_figure,
+from .published_tree_persistence_biology import (
+    build_published_tree_persistence_biology_figure,
+)
+from .published_tree_persistence_metrics import (
+    build_published_tree_persistence_metrics_figure,
 )
 from .story_views import (
     BOOTSTRAP_BAND_ID,
@@ -185,6 +196,7 @@ SAVED_FIGURE_IDS = frozenset(
         "published_tree_histogram",
         "candidate_tree_histogram",
         "candidate_tree_bootstrap_biology",
+        "candidate_tree_bootstrap_biology_left_histogram",
         "bootstrap_tree_histogram",
     }
 )
@@ -210,6 +222,10 @@ class FigureSpec:
     # tree, layout and style) instead of one chart. ``figure_id`` names the family; each
     # output's shelf stem is its file and render-record name.
     multi: bool = False
+    # The main render of a figure with panel letters: no headings, letters on. ``render``
+    # is then the titled twin (today's headings, no letters). ``None``: the main render is
+    # ``render`` with its root heading stripped (``_title_flag.without_headings``).
+    render_main: Render | None = None
 
 
 # -- payload builders: (payload, settings, variant) -> chart -----------------
@@ -232,6 +248,10 @@ def _peak_builder(payload, settings, variant):
     return build_peak_uncertainty_figure(payload, settings)
 
 
+def _peak_main_builder(payload, settings, variant):
+    return build_peak_uncertainty_figure(payload, settings, headings=False)
+
+
 def _full_tree_persistence_builder(payload, settings, variant):
     return build_full_tree_persistence_figure(payload, settings, variant)
 
@@ -239,6 +259,12 @@ def _full_tree_persistence_builder(payload, settings, variant):
 def _full_tree_persistence_vertical_builder(payload, settings, variant):
     return build_full_tree_persistence_vertical_histogram_figure(
         payload, settings, variant
+    )
+
+
+def _full_tree_persistence_vertical_main_builder(payload, settings, variant):
+    return build_full_tree_persistence_vertical_histogram_figure(
+        payload, settings, variant, headings=False
     )
 
 
@@ -281,6 +307,10 @@ def _peak_pair_direct_via_builder(payload, settings, variant):
     return build_peak_pair_direct_via_saddle_figure(payload, settings)
 
 
+def _peak_pair_combined_builder(payload, settings, variant):
+    return build_peak_pair_distances_combined_figure(payload, settings)
+
+
 def _compose_peak_pair_distances(inputs: dict[str, Any], settings: dict[str, Any]) -> Any:
     result = inputs["peak_pair_distances"]
     return {"pairs": result.pairs, "mantel": result.mantel}
@@ -319,8 +349,29 @@ def _compose_papkou_agreement(inputs: dict[str, Any], settings: dict[str, Any]) 
     return {"growth_rates": frame, "published": inputs["published_fitness"]}
 
 
+def _compose_stop_codon_fitness(inputs: dict[str, Any], settings: dict[str, Any]) -> Any:
+    rates = inputs["growth_rates"]
+    frame = rates.growth_rates if hasattr(rates, "growth_rates") else rates
+    return {
+        "growth_rates": frame,
+        "peak_sequences": peak_sequences_of(inputs["four_graph_comparisons"]),
+    }
+
+
+def _stop_codon_by_position_builder(payload, settings, variant):
+    return build_stop_codon_fitness_by_position_figure(payload, settings)
+
+
+def _stop_codon_grid_builder(payload, settings, variant):
+    return build_stop_codon_fitness_grid_figure(payload, settings)
+
+
 def _bootstrap_codon_builder(payload, settings, variant):
     return build_bootstrap_codon_entropy_figure(payload, settings)
+
+
+def _bootstrap_codon_main_builder(payload, settings, variant):
+    return build_bootstrap_codon_entropy_figure(payload, settings, headings=False)
 
 
 def _bootstrap_tree_histogram_builder(payload, settings, variant):
@@ -343,15 +394,39 @@ def _histogram_builder(figure_id: str) -> PayloadBuilder:
 
 
 def _metrics_builder(payload, settings, variant):
-    return build_study_tree_persistence_metrics_figure(payload, settings)
+    return build_published_tree_persistence_metrics_figure(payload, settings)
+
+
+def _metrics_main_builder(payload, settings, variant):
+    return build_published_tree_persistence_metrics_figure(
+        payload, settings, headings=False
+    )
 
 
 def _biology_builder(payload, settings, variant):
-    return build_study_tree_persistence_biology_figure(payload, settings)
+    return build_published_tree_persistence_biology_figure(payload, settings)
 
 
 def _candidate_bootstrap_biology_builder(payload, settings, variant):
     return build_candidate_tree_bootstrap_biology_figure(payload, settings)
+
+
+def _candidate_bootstrap_biology_main_builder(payload, settings, variant):
+    return build_candidate_tree_bootstrap_biology_figure(
+        payload, settings, headings=False
+    )
+
+
+def _candidate_bootstrap_biology_left_builder(payload, settings, variant):
+    return build_candidate_tree_bootstrap_biology_figure(
+        payload, settings, left_histogram=True
+    )
+
+
+def _candidate_bootstrap_biology_left_main_builder(payload, settings, variant):
+    return build_candidate_tree_bootstrap_biology_figure(
+        payload, settings, headings=False, left_histogram=True
+    )
 
 
 def _bootstrap_global_stability_builder(payload, settings, variant):
@@ -727,6 +802,15 @@ def _compose_candidate_bootstrap_biology(inputs, settings):
     return payload
 
 
+def _compose_candidate_bootstrap_biology_left(inputs, settings):
+    """Figure 8's payload plus the saved Candidate population (the histogram's data)."""
+    payload = _compose_candidate_bootstrap_biology(inputs, settings)
+    saved = inputs["saved_figure_inputs"]
+    if saved["mode"] != "legacy_mixture":
+        payload["saved_populations"] = saved["populations"]
+    return payload
+
+
 def _compose_bootstrap_global_stability(inputs, settings):
     return {
         "bootstrap_smoothed": inputs["bootstrap_smoothed"],
@@ -766,8 +850,8 @@ LEAF_SWARM_IDS = tuple(f"{graph}_leaf_swarm" for graph in GRAPHS)
 # The same diagrams for each graph's BY band-simplified tree (opt-in; D10 saved trees).
 LEAF_PERSISTENCE_BAND_IDS = tuple(f"{graph}_leaf_persistence_band" for graph in GRAPHS)
 LEAF_SWARM_BAND_IDS = tuple(f"{graph}_leaf_swarm_band" for graph in GRAPHS)
-# The band leaf figures of the manuscript (the swarms of the Papkou + FDR and Topographer + FDR
-# graphs, S11 and S13) are built by default.
+# The band leaf figures of the manuscript (the swarms of the Papkou-FDR and Topographer-FDR
+# graphs, S12 and S14) are built by default.
 MANUSCRIPT_BAND_LEAF_IDS = frozenset(
     {"published_leaf_swarm_band", "candidate_leaf_swarm_band"}
 )
@@ -778,7 +862,7 @@ _RENDERER_FILES: dict[str, str | tuple[str, ...]] = {
     "reflected_fdr_trees": "reflected_fdr_trees.py",
     "bootstrap_four_graphs": ("bootstrap_four_graphs.py", "tree_histogram.py"),
     "candidate_edge_evidence": "candidate_edge_evidence.py",
-    "peak_uncertainty": "peak_uncertainty.py",
+    "peak_uncertainty": ("peak_uncertainty.py", "_density_background.py", "_hexbin.py"),
     "tree_comparison": "tree_comparison.py",
     "full_tree_histogram": "tree_histogram.py",
     "published_tree_histogram": "tree_histogram.py",
@@ -793,8 +877,8 @@ _RENDERER_FILES: dict[str, str | tuple[str, ...]] = {
         "candidate_tree_biology.py",
         "candidate_tree_bootstrap_biology.py",
     ),
-    "study_tree_persistence_metrics": "study_tree_persistence_metrics.py",
-    "study_tree_persistence_biology": "study_tree_persistence_biology.py",
+    "published_tree_persistence_metrics": "published_tree_persistence_metrics.py",
+    "published_tree_persistence_biology": "published_tree_persistence_biology.py",
     "full_tree_persistence": "full_tree_persistence.py",
     "full_tree_persistence_vertical_histogram": "full_tree_persistence.py",
     "full_tree_fitness_landmarks": (
@@ -805,6 +889,11 @@ _RENDERER_FILES: dict[str, str | tuple[str, ...]] = {
     "candidate_tree_bootstrap_biology": (
         "candidate_tree_bootstrap_biology.py",
         "candidate_tree_biology.py",
+    ),
+    "candidate_tree_bootstrap_biology_left_histogram": (
+        "candidate_tree_bootstrap_biology.py",
+        "candidate_tree_biology.py",
+        "full_tree_persistence.py",
     ),
     "bootstrap_global_stability": (
         "bootstrap_global_stability.py",
@@ -844,12 +933,35 @@ _RENDERER_FILES: dict[str, str | tuple[str, ...]] = {
         "branch_decomposition_charts.py",
         "_four_graphs.py",
     ),
+    STOP_CODON_BY_POSITION_ID: (
+        "stop_codon_fitness.py",
+        "papkou_agreement.py",
+        "peak_uncertainty.py",
+        "_density_background.py",
+        "_leaf_data.py",
+        "_four_graphs.py",
+    ),
+    STOP_CODON_GRID_ID: (
+        "stop_codon_fitness.py",
+        "papkou_agreement.py",
+        "peak_uncertainty.py",
+        "_density_background.py",
+        "_hexbin.py",
+        "_leaf_data.py",
+        "_four_graphs.py",
+    ),
     PEAK_PAIR_MATRICES_ID: "peak_pair_figures.py",
     PEAK_PAIR_SCATTER_ID: "peak_pair_figures.py",
     PEAK_PAIR_DIRECT_VIA_ID: "peak_pair_figures.py",
+    PEAK_PAIR_COMBINED_ID: "peak_pair_figures.py",
     GRAPH_CODON_ENTROPY_ID: ("graph_codon_entropy.py", "story_views.py", "view_naming.py"),
     RIDGE_ENTROPY_ID: ("ridge_entropy_view.py", "story_views.py", "view_naming.py"),
-    TREE_PERSISTENCE_ID: ("tree_persistence_view.py", "story_views.py", "view_naming.py"),
+    TREE_PERSISTENCE_ID: (
+        "tree_persistence_view.py",
+        "full_tree_persistence.py",
+        "story_views.py",
+        "view_naming.py",
+    ),
     BOOTSTRAP_BAND_ID: ("bootstrap_band_view.py", "story_views.py", "view_naming.py"),
     TREE_COMPARISON_VIEWS_ID: (
         "tree_comparison_view.py",
@@ -875,7 +987,7 @@ _RENDERER_FILES: dict[str, str | tuple[str, ...]] = {
 
 # Message raised when a figure is requested with no variant it allows.
 _VARIANT_MESSAGES: dict[str, str] = {
-    "candidate_edge_evidence": "Topographer + FDR graph evidence has one vanilla export.",
+    "candidate_edge_evidence": "Topographer-FDR graph evidence has one vanilla export.",
     "peak_uncertainty": (
         "The peak uncertainty figure has one canonical vanilla export."
     ),
@@ -904,15 +1016,19 @@ _VARIANT_MESSAGES: dict[str, str] = {
         "The fitness landmarks figure has one canonical vanilla export."
     ),
     JOIN_TREE_FIGURE_ID: "The join tree figure has one canonical vanilla export.",
-    "study_tree_persistence_metrics": (
+    "published_tree_persistence_metrics": (
         "The study tree persistence metrics figure has one canonical vanilla export."
     ),
-    "study_tree_persistence_biology": (
+    "published_tree_persistence_biology": (
         "The biological figure has one canonical annotated export."
     ),
     "candidate_tree_bootstrap_biology": (
         "The bootstrap-smoothed candidate biology figure has one canonical "
         "annotated export."
+    ),
+    "candidate_tree_bootstrap_biology_left_histogram": (
+        "The left-histogram bootstrap-smoothed candidate biology figure has one "
+        "canonical annotated export."
     ),
     "bootstrap_global_stability": (
         "The bootstrap global stability figure has one canonical annotated export."
@@ -954,8 +1070,9 @@ _STRICT_PAYLOAD_VARIANTS = frozenset(
         "linked_tree_persistence",
         "bootstrap_tree_histogram",
         "bootstrap_codon_entropy",
-        "study_tree_persistence_biology",
+        "published_tree_persistence_biology",
         "candidate_tree_bootstrap_biology",
+        "candidate_tree_bootstrap_biology_left_histogram",
         "bootstrap_global_stability",
         "bootstrap_band_quantile_scan",
         "bootstrap_band_quantile_scan_seeds",
@@ -984,6 +1101,7 @@ def _spec(
     default: bool = True,
     config_table: str | None = None,
     multi: bool = False,
+    main_builder: PayloadBuilder | None = None,
 ) -> FigureSpec:
     _PAYLOAD_BUILDERS[figure_id] = builder
     if compose is None:
@@ -997,6 +1115,12 @@ def _spec(
     def render(inputs, settings, variant):
         return builder(compose(inputs, settings), settings, variant)
 
+    render_main = None
+    if main_builder is not None:
+
+        def render_main(inputs, settings, variant):
+            return main_builder(compose(inputs, settings), settings, variant)
+
     return FigureSpec(
         figure_id=figure_id,
         inputs=frozenset(inputs),
@@ -1006,6 +1130,7 @@ def _spec(
         render=render,
         default=default,
         multi=multi,
+        render_main=render_main,
     )
 
 
@@ -1106,6 +1231,7 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         _full_tree_persistence_vertical_builder,
         _compose_full_tree_persistence,
         default=True,
+        main_builder=_full_tree_persistence_vertical_main_builder,
     ),
     _spec(
         "full_tree_fitness_landmarks",
@@ -1126,18 +1252,19 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         default=False,
     ),
     _spec(
-        "study_tree_persistence_metrics",
+        "published_tree_persistence_metrics",
         {"comparison", "manuscript_quantities"},
         _VANILLA,
-        "notebooks/papkou2023_study_tree_persistence_metrics.py",
+        "notebooks/papkou2023_published_tree_persistence_metrics.py",
         _metrics_builder,
         _compose_comparison_with_quantities,
+        main_builder=_metrics_main_builder,
     ),
     _spec(
-        "study_tree_persistence_biology",
+        "published_tree_persistence_biology",
         {"comparison", "manuscript_quantities", "annotations"},
         _ANNOTATED,
-        "notebooks/papkou2023_study_tree_persistence_biology.py",
+        "notebooks/papkou2023_published_tree_persistence_biology.py",
         _biology_builder,
         _compose_comparison_with_annotations,
     ),
@@ -1148,7 +1275,16 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         None,
         _candidate_bootstrap_biology_builder,
         _compose_candidate_bootstrap_biology,
-        default=False,
+        main_builder=_candidate_bootstrap_biology_main_builder,
+    ),
+    _spec(
+        "candidate_tree_bootstrap_biology_left_histogram",
+        {"comparison", "bootstrap_smoothed", "manuscript_quantities"},
+        _ANNOTATED,
+        None,
+        _candidate_bootstrap_biology_left_builder,
+        _compose_candidate_bootstrap_biology_left,
+        main_builder=_candidate_bootstrap_biology_left_main_builder,
     ),
     _spec(
         "bootstrap_tree_histogram",
@@ -1172,6 +1308,7 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         _bootstrap_codon_builder,
         _compose_bootstrap_codon,
         default=True,
+        main_builder=_bootstrap_codon_main_builder,
     ),
     _spec(
         "bootstrap_global_stability",
@@ -1224,6 +1361,7 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         "notebooks/papkou2023_peak_uncertainty.py",
         _peak_builder,
         _compose_peak_uncertainty,
+        main_builder=_peak_main_builder,
     ),
     *(
         _spec(
@@ -1306,7 +1444,7 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         )
         for figure_id in PEAK_RANK_IDS
     ),
-    # Historical ridge view (KEM and TCL). Supplementary S14 is graph_codon_entropy.
+    # Historical ridge view (KEM and TCL). Supplementary S4 is graph_codon_entropy.
     _spec(
         RIDGE_ENTROPY_ID,
         {"ridge_entropy"},
@@ -1316,7 +1454,7 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         default=False,
         multi=True,
     ),
-    # Supplementary S14: positional amino-acid entropy of the Full graph and the
+    # Supplementary S4: positional amino-acid entropy of the Full graph and the
     # Papkou graph against raw-fitness threshold. No tree panel. A manuscript
     # source, so `just figures` renders it with the other defaults.
     _spec(
@@ -1432,6 +1570,40 @@ FIGURE_SPECS: tuple[FigureSpec, ...] = (
         _compose_peak_pair_distances,
         default=False,
     ),
+    # Supplementary S15: the two Hamming-against-fitness rows above the direct-against-
+    # via-saddle row, from the same stage tables (`peak-pair-distances`, part of `all`).
+    _spec(
+        PEAK_PAIR_COMBINED_ID,
+        {"peak_pair_distances"},
+        _VANILLA,
+        None,
+        _peak_pair_combined_builder,
+        _compose_peak_pair_distances,
+        default=True,
+    ),
+    # Supplementary S16: the sequences with exactly one stop codon by codon position, with the
+    # peaks of the published-threshold tree. Reads the growth-rate checkpoint and the four-graph
+    # comparisons, both restored from `data/processed/` by `just figures`.
+    _spec(
+        STOP_CODON_BY_POSITION_ID,
+        {"growth_rates", "four_graph_comparisons"},
+        _VANILLA,
+        None,
+        _stop_codon_by_position_builder,
+        _compose_stop_codon_fitness,
+        default=True,
+    ),
+    # Supplementary S17: the same sequences as S16 as a 3 x 3 grid (stop codon by amino-acid
+    # position) of pooled SE against fitness over the grey density of all sequences.
+    _spec(
+        STOP_CODON_GRID_ID,
+        {"growth_rates", "four_graph_comparisons"},
+        _VANILLA,
+        None,
+        _stop_codon_grid_builder,
+        _compose_stop_codon_fitness,
+        default=True,
+    ),
     # The story views (Decision 10): each family writes one file per saved tree (or comparison)
     # and layout; the stems are those of the manuscript shelf. They read saved products only.
     _spec(
@@ -1493,6 +1665,7 @@ SHARED_RENDERER_FILES: tuple[str, ...] = (
     "_branch_count_style.py",
     "_top_histogram.py",
     "_count_labels.py",
+    "_panel_letters.py",
     "component_persistence.py",
     "candidate_tree_biology.py",
     "tree_persistence_view.py",

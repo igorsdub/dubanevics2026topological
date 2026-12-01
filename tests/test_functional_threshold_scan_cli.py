@@ -60,7 +60,7 @@ def cli(monkeypatch, growth, canonical, tmp_path: Path) -> dict[str, Any]:
     """Patch the settings, the inputs and the scan directory; return the settings."""
     settings = {"analysis": {fts.SECTION: dict(SCAN), fc.SECTION: dict(CLASSIFICATION)}}
     source = {"stage": "functional_classification", "fingerprint": "f1"}
-    monkeypatch.delenv("FITNESSTREE_N_JOBS", raising=False)
+    monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_N_JOBS", raising=False)
     monkeypatch.setattr(build, "load_settings", lambda: settings)
     monkeypatch.setattr(fts, "SCAN_DIR", tmp_path / "scan")
     monkeypatch.setattr(
@@ -126,10 +126,10 @@ def test_the_worker_count_comes_from_the_environment_first(
         return real(settings, **kwargs)
 
     monkeypatch.setattr(fts, "compute_functional_threshold_scan", spy)
-    monkeypatch.setenv("FITNESSTREE_N_JOBS", "1")
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_N_JOBS", "1")
     assert build.main([COMMAND]) == 0
     assert seen == [1]
-    monkeypatch.delenv("FITNESSTREE_N_JOBS")
+    monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_N_JOBS")
     assert build.main([COMMAND, "--force"]) == 0
     assert seen == [1, 2]
 

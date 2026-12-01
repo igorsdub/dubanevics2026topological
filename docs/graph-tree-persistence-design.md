@@ -76,14 +76,13 @@ lineage colour: ADR 0012 reserves a hollow marker for a second state, and this
 figure's second state is "appears now". A peak appears at the stage where it is
 visible at the stage's threshold but was not at the previous stage's.
 
-- Alive peaks are filled markers in their lineage color at death = threshold,
-  sliding left as the sweep descends. The first two columns each draw the peak
-  they introduce hollow instead.
-- A merged lower peak becomes a filled grey marker (`persistence_dead_color`) at
-  (saddle, birth).
-- In the last column the surviving peak stays a filled grey marker, paired with
-  the global minimum (the global pair closed at the global minimum).
-- The merge and final columns introduce no peak, so they have no hollow marker.
+- A peak that is still alive has no point on the Persistence row; a point
+  appears only once its pair is dead, at (death, birth), and copies the marker
+  (shape, fill, outline, size) of that peak on the Tree row.
+- A merged lower peak therefore appears at (saddle, birth) in the merge column.
+- In the last column the surviving peak is added at (global minimum, birth),
+  paired with the global minimum (the global pair closed at the global minimum).
+- The first two columns hold no point.
 
 Branch span, ordinary H0 persistence (global pair closed at the global
 minimum by convention), and extended persistence (not computed) stay

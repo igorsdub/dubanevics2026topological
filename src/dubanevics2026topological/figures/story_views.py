@@ -24,7 +24,7 @@ from ..results import parse_label
 from ._count_labels import count_label_text
 from .bootstrap_band_view import build_bootstrap_band_figure
 from .graph_codon_entropy import build_graph_codon_entropy_figure
-from .labels import (
+from ..labels import (
     fdr_level_text,
     settings_fdr_q,
     PAPKOU_FDR_BOOTSTRAPPED,
@@ -47,6 +47,8 @@ from .view_naming import (
 )
 
 TREE_PERSISTENCE_ID = "tree_persistence"
+# The combined file with the fitness histogram vertical at the left of the tree.
+LEFT_HISTOGRAM_VIEW = "tree_persistence_combined_left_histogram"
 BOOTSTRAP_BAND_ID = "bootstrap_band"
 TREE_COMPARISON_VIEWS_ID = "tree_comparison_views"
 RIDGE_ENTROPY_ID = "ridge_entropy"
@@ -71,11 +73,16 @@ class FigureOutput:
     ``canonical/`` and of its render record. ``build`` draws the chart when called, so a
     failure names the output it belongs to. ``sidecar``, when given, is the JSON document
     written beside the figure as ``canonical/<stem>.json``.
+
+    ``main``, when given, draws the main render written to ``canonical/`` (no headings at
+    all, row titles included); ``build`` is then the titled twin. Without it the main
+    render is ``build()`` minus its root heading (``without_headings``).
     """
 
     stem: str
     build: Callable[[], Any]
     sidecar: Mapping[str, Any] | None = None
+    main: Callable[[], Any] | None = None
 
 
 _NOT_LANDSCAPE_KEYS = frozenset({"hash", "tree", "draws", "seed"})
@@ -226,19 +233,52 @@ def tree_persistence_outputs(
             [params],
             fdr_q,
         )
-        for out_view, layout in layout_outputs(TREE_PERSISTENCE_ID, style):
+        # Trees named in ``[story_views] main_render_trees`` (Figure 4's nominal Papkou
+        # tree) draw their combined file's main render without any heading: no title,
+        # subtitle or row title. The titled twin keeps today's heading.
+        untitled_main = _state(params, fdr_q=fdr_q) in (
+            settings.get("figures", {}).get("story_views", {}).get("main_render_trees", ())
+        )
+        # ``[story_views] main_render_histogram = false`` also leaves the marginal fitness
+        # histogram out of that main render; the titled twin keeps it.
+        main_histogram = bool(
+            settings.get("figures", {}).get("story_views", {}).get("main_render_histogram", True)
+        )
+        # ``[story_views] left_histogram_trees``: the trees that also get the combined file
+        # with the fitness histogram vertical at the left of the tree (the full-graph
+        # figure's vertical layout), as ``tree_persistence_combined_left_histogram``.
+        left_histogram = style == "annotated" and _state(params, fdr_q=fdr_q) in (
+            settings.get("figures", {}).get("story_views", {}).get("left_histogram_trees", ())
+        )
+        outputs = layout_outputs(TREE_PERSISTENCE_ID, style)
+        if left_histogram:
+            outputs = [*outputs, (LEFT_HISTOGRAM_VIEW, "encoded")]
+        for out_view, layout in outputs:
+            left = out_view == LEFT_HISTOGRAM_VIEW
+
+            def draw(
+                inputs=inputs, layout=layout, params=params, subtitle=subtitle,
+                headed=True, left=left,
+            ):
+                return build_tree_persistence_figure(
+                    inputs,
+                    settings,
+                    style,
+                    title=population_title(params, fdr_q=fdr_q) if headed else None,
+                    subtitle=subtitle if headed else None,
+                    layout=layout,
+                    histogram=headed or main_histogram,
+                    # The main render keys the wild type under the tree, not in the diagram.
+                    wild_type_key_in_tree=not headed and layout == "encoded",
+                    left_histogram=left,
+                )
+
             yield FigureOutput(
                 _single_stem(out_view, params, style),
-                lambda inputs=inputs, params=params, subtitle=subtitle, layout=layout: (
-                    build_tree_persistence_figure(
-                        inputs,
-                        settings,
-                        style,
-                        title=population_title(params, fdr_q=fdr_q),
-                        subtitle=subtitle,
-                        layout=layout,
-                    )
-                ),
+                draw,
+                main=(lambda draw=draw: draw(headed=False))
+                if untitled_main and layout == "encoded"
+                else None,
             )
 
 
@@ -389,7 +429,7 @@ def ridge_entropy_outputs(
 def graph_codon_entropy_outputs(
     payload: Mapping[str, Any], settings: dict[str, Any], style: str
 ) -> Iterator[FigureOutput]:
-    """Supplementary S14: the Full and Papkou graphs' entropy, with its JSON sidecar."""
+    """Supplementary S4: the Full and Papkou graphs' entropy, with its JSON sidecar."""
     entropy = payload["entropy"]
     digests = entropy.sidecar["population_sha256"]
     digest = comparison_hash(

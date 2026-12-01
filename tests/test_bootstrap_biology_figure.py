@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +16,7 @@ from _fake_figures import (
     install_fake_registry,
     write_renderer_sources,
 )
-from _figure_labels import SENTINEL, label_quantities
+from _figure_labels import SENTINEL, label_quantities, panel_letters_in
 from _vega import outcome_key, outcome_key_layout, vega_legend_groups
 from test_bootstrap_smoothed_tree import (
     CONFIG,
@@ -64,15 +65,16 @@ def _cached(monkeypatch, cores=None):
 # -- registry ------------------------------------------------------------------
 
 
-def test_figure_is_opt_in_annotated_and_configured():
+def test_figure_is_default_annotated_and_configured():
     import tomllib
 
     spec = registry.get_spec(BIOLOGY_ID)
-    assert spec.default is False
+    assert spec.default is True  # manuscript Figure 8
+    assert spec.render_main is not None
     assert spec.variants == {"annotated"}
     assert {"bootstrap_smoothed", "manuscript_quantities"} <= spec.inputs
     assert spec.config_table == BIOLOGY_ID
-    assert BIOLOGY_ID not in [
+    assert BIOLOGY_ID in [
         item.figure_id for item in registry.FIGURE_SPECS if item.default
     ]
     tables = tomllib.loads(
@@ -108,6 +110,7 @@ def test_figure_tables_carry_the_threshold_presentation_settings():
         "band_label",
         "legend_title",
         "legend_labels",
+        "main_legend_labels",
         "nominal_row_title",
         "nominal_row_subtitle",
         "band_row_title",
@@ -322,18 +325,44 @@ def _stub_chart_parts(monkeypatch, labels):
         "_build_biological_annotations",
         lambda *a, **k: evidence,
     )
-    segments = _plot_data(evidence).edge_segment_table
+    # Peaks b, d and f drain into the saddle s (index 3). b and d share the saddle's amino
+    # acid (synonymous leaves); f differs (a stop).
+    heights = {"b": 0.7, "d": 0.55, "f": 0.8}
+    plot_nodes = pl.DataFrame(
+        {
+            "dna_sequence": ["b", "d", "f", "s"],
+            "tree_node_index": [0, 1, 2, 3],
+            "aa_sequence": ["A", "A", "*", "A"],
+            "event": ["maximum", "maximum", "maximum", "saddle"],
+        }
+    )
+    segment_rows = [
+        {
+            "source_tree_node_index": 3,
+            "target_tree_node_index": index,
+            "source_label": "s",
+            "target_label": name,
+            "logical_edge_index": index,
+            "x_start": heights[name],
+            "x_end": heights[name],
+            "y_start": 0.4,
+            "y_end": heights[name],
+        }
+        for index, name in enumerate(("b", "d", "f"))
+    ]
+    segments = pl.DataFrame(segment_rows)
     monkeypatch.setattr(
         biology_module,
         "plot_data_with_saved_metrics",
         lambda *_: SimpleNamespace(
-            edge_table=pl.DataFrame(
-                {"target_label": ["b", "d", "f"], "vertex_count": [1, 1, 2]}
-            ),
+            edge_table=segments.select(
+                "source_tree_node_index",
+                "target_tree_node_index",
+                "source_label",
+                "target_label",
+            ).with_columns(pl.Series("vertex_count", [1, 1, 2])),
             edge_segment_table=segments,
-            node_table=pl.DataFrame(
-                {"dna_sequence": ["b", "d", "f"], "tree_node_index": [0, 1, 2]}
-            ),
+            node_table=plot_nodes,
         ),
     )
     base = pl.DataFrame({"x": [0.0], "y": [0.0]})
@@ -544,15 +573,21 @@ def _marks(node, kind):
 
 
 _DIAGRAM_LEGEND_TEXTS = frozenset(
-    {"peak", "Stop codon containing peaks", "wild type", "synonymous leaves"}
+    {
+        "peaks",
+        "Stop codon containing peaks",
+        "≥1 stop",
+        "wild type",
+        "synonymous",
+    }
 )
 
 
 def _diagram_legend_labels(diagram):
     return [
-        item["mark"]["text"]
+        re.sub(r" \(\d+\)$", "", str(item["mark"]["text"]))
         for item in _marks(diagram, "text")
-        if item["mark"].get("text") in _DIAGRAM_LEGEND_TEXTS
+        if re.sub(r" \(\d+\)$", "", str(item["mark"].get("text"))) in _DIAGRAM_LEGEND_TEXTS
     ]
 
 
@@ -577,7 +612,7 @@ def test_biology_has_two_rows_with_titles_counts_and_a_legend(monkeypatch):
         f"{shown['annotations.candidate.stop_codon_peak_count']} stop-codon containing"
     )
     dataset = (
-        f"Papkou et al. (2023) · Topographer + FDR, bootstrapped · {shown['bootstrap.draws']} "
+        f"Papkou et al. (2023) · Topographer-FDR, bootstrapped · {shown['bootstrap.draws']} "
         f"bootstrap draws · seed {shown['bootstrap.seed']}"
     )
     threshold = shown["bootstrap.persistence_threshold.value"]
@@ -640,12 +675,167 @@ def test_biology_has_two_rows_with_titles_counts_and_a_legend(monkeypatch):
     assert outcome_key(rows[1]["hconcat"][0]) == (None, [])
 
 
+def test_main_render_has_no_row_headings_and_letters_a_and_b_on_the_trees(monkeypatch):
+    payload = _biology_payload(monkeypatch)
+    main = biology_module.build_candidate_tree_bootstrap_biology_figure(
+        payload, _biology_settings(), headings=False
+    ).to_dict()
+    rows = main["vconcat"]
+    assert len(rows) == 2
+    for row in rows:
+        assert "title" not in row
+    assert [panel_letters_in(row["hconcat"][0]) for row in rows] == [["A"], ["B"]]
+    assert [panel_letters_in(row["hconcat"][1]) for row in rows] == [[], []]
+
+
+def _main_spec(monkeypatch, settings=None):
+    payload = _biology_payload(monkeypatch)
+    return biology_module.build_candidate_tree_bootstrap_biology_figure(
+        payload, settings or _biology_settings(), headings=False
+    ).to_dict()
+
+
+def test_main_render_outcome_key_has_short_labels_and_twin_keeps_long_ones(
+    monkeypatch,
+):
+    survive = SENTINEL["bootstrap.candidate.after_band_rule.peak_count"]
+    absorbed = SENTINEL["bootstrap.candidate.total_absorbed_count"]
+    main = _main_spec(monkeypatch)
+    _, entries = outcome_key(main["vconcat"][0]["hconcat"][0])
+    assert [label for label, _, _ in entries] == [
+        f"survives ({survive})",
+        f"absorbed ({absorbed})",
+    ]
+    twin = _render(_biology_payload(monkeypatch), _biology_settings())
+    _, twin_entries = outcome_key(twin["vconcat"][0]["hconcat"][0])
+    assert [label for label, _, _ in twin_entries] == [
+        f"survives: persistence > threshold ({survive})",
+        f"absorbed: persistence ≤ threshold ({absorbed})",
+    ]
+    # The short labels come from the config, not the code.
+    settings = _biology_settings()
+    settings["figures"]["figures"][BIOLOGY_ID]["main_legend_labels"] = {
+        "survives": "up {count}",
+        "absorbed": "down {count}",
+    }
+    custom = _main_spec(monkeypatch, settings)
+    _, custom_entries = outcome_key(custom["vconcat"][0]["hconcat"][0])
+    assert [label for label, _, _ in custom_entries] == [
+        f"up {survive}",
+        f"down {absorbed}",
+    ]
+
+
+def _wild_type_text_marks(tree):
+    """The "WT" text beside the star: a text mark whose text is the marker label."""
+    return [
+        mark
+        for mark in _marks(tree, "text")
+        if mark.get("encoding", {}).get("text", {}).get("field") == "marker_label"
+    ]
+
+
+def _wild_type_key_entries(tree):
+    """The ``(glyph, label)`` pairs of a tree's wild-type key: a star glyph and "Wild type"."""
+    texts = [
+        mark["mark"]["text"]
+        for mark in _marks(tree, "text")
+        if "text" in mark["mark"]
+    ]
+    return [text for text in texts if text in {"★", "Wild type"}]
+
+
+def test_main_render_names_the_wild_type_in_a_key_under_each_tree_not_in_text(
+    monkeypatch,
+):
+    main = _main_spec(monkeypatch)
+    twin = _render(_biology_payload(monkeypatch), _biology_settings())
+    for row in main["vconcat"]:
+        tree = row["hconcat"][0]
+        assert _wild_type_text_marks(tree) == []
+        assert _wild_type_key_entries(tree) == ["★", "Wild type"]
+        # Bottom-left of the tree panel, the position of the key in Figure 3 panel A.
+        glyph = next(
+            m for m in _marks(tree, "text") if m["mark"].get("text") == "★"
+        )
+        assert glyph["mark"]["x"] == 12
+        assert glyph["mark"]["y"] == tree_height(tree) - 12
+    # The titled twin is unchanged: the "WT" text where no diagram key names the star,
+    # and no wild-type key under the tree.
+    assert any(_wild_type_text_marks(row["hconcat"][0]) for row in twin["vconcat"])
+    assert all(_wild_type_key_entries(row["hconcat"][0]) == [] for row in twin["vconcat"])
+
+
+def tree_height(tree):
+    return next(
+        item["height"] for item in _walk(tree) if isinstance(item.get("height"), int)
+    )
+
+
+def test_the_outcome_key_leaves_an_excluded_corner_to_the_wild_type_key(monkeypatch):
+    from dubanevics2026topological.figures import candidate_tree_biology as module
+
+    # The emptiest corner is the bottom-left, where the main render keys the wild type.
+    monkeypatch.setattr(
+        module,
+        "outcome_corner_counts",
+        lambda *args, **kwargs: {
+            "top-right": (3, 3),
+            "bottom-right": (2, 2),
+            "top-left": (1, 1),
+            "bottom-left": (0, 0),
+        },
+    )
+    kwargs = {
+        "size": (100, 100),
+        "scalar_domain": (0.0, 1.0),
+        "segments": None,
+        "stop_points": None,
+    }
+    key = module.OutcomeKey([("peak", "#111111", True)])
+    assert module.outcome_legend_corner(key, {}, **kwargs) == "bottom-left"
+    held = {"outcome_legend_excluded_corners": ("bottom-left",)}
+    assert module.outcome_legend_corner(key, held, **kwargs) == "top-left"
+
+
+def test_main_render_stop_codon_legend_reads_at_least_one_stop_codon(monkeypatch):
+    main = _main_spec(monkeypatch)
+    twin = _render(_biology_payload(monkeypatch), _biology_settings())
+    top, bottom = (row["hconcat"][1] for row in main["vconcat"])
+    assert _diagram_legend_labels(top) == ["peaks", "synonymous", "≥1 stop"]
+    assert _diagram_legend_labels(bottom) == []
+    # The glyph is the one the diagram draws a stop-codon peak with: a crimson triangle.
+    glyph = next(
+        m
+        for m in _marks(top, "text")
+        if m["mark"].get("color") == "#a50f15" and m["mark"].get("text") == "▲"
+    )
+    assert glyph is not None
+    assert "Stop codon containing peaks" not in str(main)
+    assert _diagram_legend_labels(twin["vconcat"][0]["hconcat"][1]) == [
+        "peaks",
+        "synonymous",
+        "Stop codon containing peaks",
+    ]
+
+
+def test_titled_twin_keeps_the_row_headings_and_has_no_letters(monkeypatch):
+    payload = _biology_payload(monkeypatch)
+    rows = _render(payload, _biology_settings())["vconcat"]
+    assert all("title" in row for row in rows)
+    assert panel_letters_in(rows[0]) == [] and panel_letters_in(rows[1]) == []
+
+
 def test_biology_bottom_row_has_no_diagram_legend(monkeypatch):
     """The in-diagram key is on the nominal row only; the band row has none."""
     payload = _biology_payload(monkeypatch)
     spec = _render(payload, _biology_settings())
     top, bottom = (row["hconcat"][1] for row in spec["vconcat"])
-    assert _diagram_legend_labels(top) == ["peak", "Stop codon containing peaks"]
+    assert _diagram_legend_labels(top) == [
+        "peaks",
+        "synonymous",
+        "Stop codon containing peaks",
+    ]
     assert _diagram_legend_labels(bottom) == []
 
 
@@ -682,7 +872,7 @@ def test_biology_marks_survivors_and_absorbed_peaks_on_the_diagram(monkeypatch):
         found = {}
         for mark in _marks(diagram, "point"):
             color = mark["mark"].get("color")
-            if color in {"#111111", "#222222", "#a50f15"}:
+            if color in {"#111111", "#222222", "#a50f15", "#1b9e77"}:
                 rows = spec["datasets"][mark["data"]["name"]]
                 found[(color, mark["mark"]["filled"])] = sorted(
                     row["birth_label"] for row in rows
@@ -692,14 +882,20 @@ def test_biology_marks_survivors_and_absorbed_peaks_on_the_diagram(monkeypatch):
     top, bottom = (row["hconcat"][1] for row in spec["vconcat"])
     # Every marker is filled (ADR 0012); colour is the outcome or the annotation:
     # the stop-codon peak f is a solid crimson triangle.
+    # The synonymous leaves b and d are green on the top diagram, in place of their
+    # absorbed black; the bottom (band-simplified) row marks none.
     assert marker_peaks(top) == {
-        ("#222222", True): ["b", "d"],
+        ("#1b9e77", True): ["b", "d"],
         ("#a50f15", True): ["f"],
     }
     assert marker_peaks(bottom) == {("#a50f15", True): ["f"]}
     # The diagram key sits inside the top diagram only, one entry per line.
     assert "vconcat" not in top and "vconcat" not in bottom
-    assert _diagram_legend_labels(top) == ["peak", "Stop codon containing peaks"]
+    assert _diagram_legend_labels(top) == [
+        "peaks",
+        "synonymous",
+        "Stop codon containing peaks",
+    ]
     assert _diagram_legend_labels(bottom) == []
     for diagram in (top, bottom):
         stop = next(
@@ -782,6 +978,43 @@ def test_biology_draws_only_absorbed_branches_in_the_outcome_colour(monkeypatch)
     assert branches == {"b", "d"}  # f survives and stays light grey
     # The smoothed tree is all light grey: no outcome overlay.
     assert "peak_sequence" not in str(bottom)
+
+
+def test_top_row_draws_synonymous_leaves_green_with_a_counted_key_entry(monkeypatch):
+    """Synonymous leaves (the full-graph figure's definition) are green on the nominal
+    row's tree and diagram, counted in its key; the bottom row has none of it."""
+    payload = _biology_payload(monkeypatch)
+    for headings in (True, False):
+        spec = _render(payload, _biology_settings()) if headings else _main_spec(monkeypatch)
+        (top_tree, top_diagram), (bottom_tree, bottom_diagram) = (
+            row["hconcat"] for row in spec["vconcat"]
+        )
+        green_rules = [
+            item
+            for item in _walk(top_tree)
+            if item.get("mark", {}).get("type") == "rule"
+            and item["mark"].get("color") == "#1b9e77"
+        ]
+        assert green_rules
+        branches = {
+            row["target_label"]
+            for item in green_rules
+            for row in spec["datasets"][item["data"]["name"]]
+        }
+        assert branches == {"b", "d"}  # f's amino acids differ from the saddle's
+        assert "#1b9e77" not in str(bottom_tree)
+        assert "#1b9e77" not in str(bottom_diagram)
+        texts = [
+            str(item["mark"]["text"])
+            for item in _marks(top_diagram, "text")
+            if "synonymous" in str(item["mark"].get("text"))
+        ]
+        assert texts == ["synonymous (2)"]
+        assert not [
+            item
+            for item in _marks(bottom_diagram, "text")
+            if "synonymous" in str(item["mark"].get("text"))
+        ]
 
 
 def _tree_marks(node):
@@ -926,7 +1159,7 @@ def test_biology_colours_only_the_band_tree_by_branch_vertex_count(monkeypatch):
     }
     assert by_branch == {("s", "b"): 3, ("s", "d"): 1, ("s", "f"): 1}
     # Only the band tree carries the horizontal count colour bar.
-    assert "Branch vertex count" in str(bottom) and "Branch vertex count" not in str(
+    assert "Sequences" in str(bottom) and "Sequences" not in str(
         top
     )
     # Bootstrap outcome stays on the diagram markers, not on the branches: the
@@ -1497,3 +1730,141 @@ def test_biology_subtitle_under_fdr_variant_vs_default(monkeypatch):
         in sub_fdr[1]
     )
     assert "confidence band" not in sub_fdr[1]
+
+
+def _text_marks_at(tree, texts):
+    return [
+        item["mark"]
+        for item in _walk(tree)
+        if isinstance(item.get("mark"), dict)
+        and item["mark"].get("type") in {"text", "point"}
+        and (item["mark"].get("text") in texts or item["mark"].get("shape") == "triangle-up")
+    ]
+
+
+def test_main_render_outcome_key_never_overlaps_the_wild_type_key(monkeypatch):
+    """The outcome key is forced to the bottom-left in the shipped config (Figure 8)."""
+    from dubanevics2026topological.figures import candidate_tree_biology as module
+
+    settings = _biology_settings()
+    settings["figures"]["figures"][BIOLOGY_ID]["outcome_legend_corner"] = "bottom-left"
+    # Every other corner is busy too: nothing can free the bottom-left corner.
+    monkeypatch.setattr(
+        module,
+        "outcome_corner_counts",
+        lambda *a, **k: {c: (5, 5) for c in module.INSET_CORNERS},
+    )
+    main = _main_spec(monkeypatch, settings)
+    tree = main["vconcat"][0]["hconcat"][0]
+    height = tree_height(tree)
+    wild = [
+        m for m in _marks(tree, "text") if m["mark"].get("text") in {"★", "Wild type"}
+    ]
+    wild_top = min(m["mark"]["y"] - m["mark"]["fontSize"] / 2 for m in wild)
+    wild_right = max(m["mark"]["x"] + 14 + 70 for m in wild)
+    outcome = [
+        m["mark"]
+        for m in _marks(tree, "point")
+        if m["mark"].get("shape") == "triangle-up" and "x" in m["mark"]
+    ]
+    assert outcome
+    labels = [
+        m["mark"]
+        for m in _marks(tree, "text")
+        if m["mark"].get("align") == "left"
+        and m["mark"].get("baseline") == "middle"
+        and "y" in m["mark"]
+        and m["mark"]["text"] not in {"★", "Wild type"}
+        and m["mark"]["y"] < height
+    ]
+    bottoms = [m["y"] + m["fontSize"] / 2 for m in labels if m["x"] < wild_right]
+    outcome_bottom = max(bottoms)
+    # Bottom edge of the outcome key (its last row) sits clear above the wild-type key.
+    assert outcome_bottom <= wild_top - 1
+    assert wild_top > 0 and outcome_bottom > 0
+
+
+LEFT_ID = "candidate_tree_bootstrap_biology_left_histogram"
+
+
+def _left_settings():
+    base = _biology_settings()
+    base["figures"]["figures"][LEFT_ID] = {
+        "persistence_y_tick_labels": False,
+        "left_histogram_width": 45,
+        "left_histogram_gap": 0,
+    }
+    return base
+
+
+def _left_payload(monkeypatch):
+    payload = _biology_payload(monkeypatch)
+    payload["saved_populations"] = {
+        "candidate": pl.DataFrame(
+            {
+                "dna_sequence": ["a", "b", "c", "d"],
+                "scalar": [-0.5, 0.0, 0.3, 0.8],
+            }
+        )
+    }
+    return payload
+
+
+def test_left_histogram_variant_asks_for_the_same_registry_keys_as_the_figure(
+    monkeypatch,
+):
+    payload = _left_payload(monkeypatch)
+    _render(payload, _left_settings(), LEFT_ID)
+    assert set(payload["manuscript_quantities"].requested_keys) == {
+        "bootstrap.candidate.nominal.peak_count",
+        "bootstrap.candidate.after_band_rule.peak_count",
+        "bootstrap.candidate.total_absorbed_count",
+        "annotations.candidate.stop_codon_peak_count",
+        "bootstrap.draws",
+        "bootstrap.seed",
+        "bootstrap.persistence_threshold.value",
+        "bootstrap.band_quantile",
+        "bootstrap.band_quantile_percent",
+        "bootstrap.candidate.after_band_rule.retained_sequence_count",
+        "bootstrap.candidate.after_band_rule.saddles_removed_count",
+    }
+
+
+def test_left_histogram_variant_puts_a_vertical_histogram_left_of_every_tree(
+    monkeypatch,
+):
+    payload = _left_payload(monkeypatch)
+    spec = _render(payload, _left_settings(), LEFT_ID)
+    rows = spec["vconcat"]
+    assert len(rows) == 2
+    for row in rows:
+        left, diagram = row["hconcat"]
+        histogram, tree = left["hconcat"]
+        marks = _marks(histogram, "bar")
+        assert marks and all(m["mark"]["orient"] == "horizontal" for m in marks)
+        assert left["spacing"] == 0
+        # No tree y axis and no diagram y tick labels: the histogram owns the fitness axis.
+        assert not any(
+            isinstance(item.get("encoding", {}).get("y"), dict)
+            and item["encoding"]["y"].get("axis")
+            for item in _walk(tree)
+        )
+    # The panel letters stay on the leftmost panel of each row in the main render.
+    main = biology_module.build_candidate_tree_bootstrap_biology_figure(
+        payload, _left_settings(), headings=False, left_histogram=True
+    ).to_dict()
+    assert [panel_letters_in(row["hconcat"][0]["hconcat"][0]) for row in main["vconcat"]] == [
+        ["A"],
+        ["B"],
+    ]
+    assert [panel_letters_in(row["hconcat"][0]["hconcat"][1]) for row in main["vconcat"]] == [
+        [],
+        [],
+    ]
+
+
+def test_the_plain_figure_has_no_left_histogram(monkeypatch):
+    spec = _render(_biology_payload(monkeypatch), _biology_settings())
+    assert not [
+        m for m in _marks(spec, "bar") if m["mark"].get("orient") == "horizontal"
+    ]

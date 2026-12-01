@@ -35,6 +35,7 @@ def test_catalog_lists_the_spec_views() -> None:
     assert set(D10_VIEWS) == {
         "tree_persistence",
         "tree_persistence_combined",
+        "tree_persistence_combined_left_histogram",
         "fitness_histogram",
         "tree_comparison_thresholds",
         "fitness_uncertainty",

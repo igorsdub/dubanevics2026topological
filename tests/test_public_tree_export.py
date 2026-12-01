@@ -64,9 +64,18 @@ def test_private_paths_are_absent(exported):
 
 
 def test_guard_fails_when_lock_is_not_regenerated(exported, tmp_path):
-    """Non-skip path: a no-op lock command leaves -dev addresses in uv.lock."""
+    """Non-skip path: a lock command that leaves a -dev address in uv.lock is caught.
+
+    The repository lock names the public addresses, so the stand-in command writes a
+    -dev one, as a stale lock would hold.
+    """
     dest = tmp_path / "tree"
-    env = {**os.environ, "MAKE_PUBLIC_TREE_LOCK_CMD": "true"}
+    stale_lock = tmp_path / "stale_lock.sh"
+    stale_lock.write_text(
+        "#!/bin/sh\necho 'source = https://github.com/oist/topographer.git' >> uv.lock\n"
+    )
+    stale_lock.chmod(0o755)
+    env = {**os.environ, "MAKE_PUBLIC_TREE_LOCK_CMD": str(stale_lock)}
     env.pop("MAKE_PUBLIC_TREE_SKIP_LOCK", None)
     result = subprocess.run(
         [BASH, str(SCRIPT), str(dest)],

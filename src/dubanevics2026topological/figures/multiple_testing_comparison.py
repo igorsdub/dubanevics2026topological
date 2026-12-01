@@ -20,7 +20,7 @@ import numpy as np
 import polars as pl
 
 from ._title_flag import figure_heading
-from .labels import PAPKOU, TOPOGRAPHER
+from ..labels import PAPKOU, TOPOGRAPHER
 from .palette import COUNT_BLACK, MID_GREY
 
 FIGURE_ID = "multiple_testing_comparison"

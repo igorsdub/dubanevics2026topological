@@ -9,16 +9,16 @@ abstract: >-
   combinatorial fitness landscapes using merge trees": the topology of the
   Papkou et al. 2023 fitness landscape.
 type: software
-version: 1.0.2
-date-released: 2026-11-26
+version: 1.0.3
+date-released: 2026-12-01
 doi: "10.5281/zenodo.24550751"
 identifiers:
   - type: doi
     value: "10.5281/zenodo.24550751"
     description: "Code, all versions"
   - type: doi
-    value: "10.5281/zenodo.24545428"
-    description: "Result files of the analysis run (dataset)"
+    value: "10.5281/zenodo.24545427"
+    description: "Result files of the analysis run (dataset, all versions)"
 license: MIT
 repository-code: "https://github.com/igorsdub/dubanevics2026topological"
 authors:
@@ -70,8 +70,8 @@ references:
       - family-names: Kondrashov
         given-names: Fyodor A.
         orcid: "https://orcid.org/0000-0001-8243-4694"
-    version: "1.0.0"
+    version: "1.0.3"
     year: 2026
     publisher:
       name: Zenodo
-    doi: "10.5281/zenodo.24545428"
+    doi: "10.5281/zenodo.24706070"

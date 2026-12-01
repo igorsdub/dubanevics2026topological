@@ -608,9 +608,14 @@ def test_store_path_requires_env(monkeypatch):
         papkou_fetch.store_path(files.load_config())
 
 
+def test_shipped_zenodo_record_is_a_numeric_id():
+    # The record API takes the numeric record id: not a DOI, not the concept id.
+    record = files.load_config()["ours"]["zenodo_record"]
+    assert isinstance(record, str) and record.isdigit(), record
+
+
 def test_fetch_data_empty_record_is_a_clear_error():
-    config = files.load_config()
-    assert config["ours"]["zenodo_record"] == ""
+    config = {"ours": {"zenodo_record": "", "destinations": []}}
     with pytest.raises(SystemExit, match="zenodo_record"):
         fetch_data.fetch_data(config, store=None)
 

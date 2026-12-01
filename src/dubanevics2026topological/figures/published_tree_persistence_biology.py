@@ -12,6 +12,7 @@ from ._charts import (
     annotation_legend,
     biology_axis_contract,
     biology_persistence_marker_layer,
+    ENCODED_STOP_LEGEND_LABEL,
     compose_tree_layers,
     landscape_population_subtitle,
     leaf_row_title,
@@ -20,6 +21,7 @@ from ._charts import (
     count_domain,
     persistence_legend_layers,
     persistence_panel_size,
+    peak_stop_count,
     persistence_with_counts,
     publication_scalar_scales,
     stack_leaf_rows,
@@ -35,7 +37,7 @@ from ._charts import (
 from .palette import PEAK_GREY, SYNONYMOUS_GREEN, tree_panel_size
 
 
-def build_study_tree_persistence_biology_figure(
+def build_published_tree_persistence_biology_figure(
     analysis: dict[str, Any], settings: dict[str, Any]
 ) -> Any:
     """Build maximum-stop and adjacent-saddle synonym rows from saved evidence.
@@ -45,7 +47,7 @@ def build_study_tree_persistence_biology_figure(
     """
     quantities = analysis["manuscript_quantities"]
     appearance = settings["figures"]["figures"][
-        "study_tree_persistence_biology"
+        "published_tree_persistence_biology"
     ]
     rendering = {**settings["figures"].get("rendering", {}), **appearance}
     font_size = int(appearance.get("font_size", rendering.get("font_size", 15)))
@@ -117,7 +119,8 @@ def build_study_tree_persistence_biology_figure(
             [stop_tree_points_layer(stop_points, stop_rendering)] if stops else []
         )
         overlays = [] if stops else [synonymous_branch_layer(segments, rendering)]
-        wild_type_markers = wild_type_layers(tree_analysis, rendering)
+        # Both rows' keys carry the wild-type entry: the star has no "WT" text.
+        wild_type_markers = wild_type_layers(tree_analysis, rendering, label=False)
         tree_width, tree_height = tree_panel_size(rendering, appearance)
         tree = compose_tree_layers(
             tree,
@@ -130,6 +133,8 @@ def build_study_tree_persistence_biology_figure(
                     rendering,
                     wild_type=bool(wild_type_markers),
                     stop_codon=stops,
+                    stop_label=ENCODED_STOP_LEGEND_LABEL,
+                    stop_count=peak_stop_count(stop_points) if stops else None,
                 )
             ]
             if stops or wild_type_markers
@@ -183,6 +188,12 @@ def build_study_tree_persistence_biology_figure(
             wild_type=stops and bool(wild_type & set(pairs["birth_label"].to_list())),
             stop_codon=stops,
             synonymous=not stops,
+            stop_label=ENCODED_STOP_LEGEND_LABEL,
+            counts={
+                "peak": pairs.height,
+                "stop_codon": peak_stop_count(stop_points),
+                "synonymous": synonymous_pairs.height,
+            },
         )
         persistence = alt.layer(persistence, *markers, *legend_layers).resolve_scale(
             color="independent"

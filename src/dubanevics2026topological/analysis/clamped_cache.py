@@ -34,7 +34,6 @@ from . import (
     dedupe_by_resolved,
     fingerprint_key,
     get_run_context,
-    hash_sources,
     load_cached_analysis,
     load_or_compute_analysis,
     load_settings,
@@ -117,9 +116,10 @@ def comparison_stage(settings: dict[str, Any], *, context: Any | None = None) ->
     """Declare the comparison checkpoint: scientific settings, inputs and code.
 
     The settings are the parsed config sections the checkpoint reads (``dataset``
-    and ``clamped``), the hashes of its code and the full analysis it builds on,
-    not the bytes of ``config/analysis.toml``, so ``n_jobs`` and ``chunk_size``
-    never reach the fingerprint. The graph and peak reference files are verified
+    and ``clamped``) and the full analysis it builds on, not the bytes of
+    ``config/analysis.toml``, so ``n_jobs`` and ``chunk_size`` never reach the
+    fingerprint. The hashes of this project's code files are a label on the
+    provenance, never part of the key. The graph and peak reference files are verified
     against the digests declared in the ``clamped`` section, which is part of the
     settings, so they are not hashed a second time as stage inputs.
     """
@@ -150,8 +150,13 @@ def comparison_stage(settings: dict[str, Any], *, context: Any | None = None) ->
     inputs, outside_inputs = split_declared_inputs(
         dict(zip(("fitness_wt", "fitness_diff"), all_inputs)), ROOT
     )
+    # A label only: this project's own files, never an install under ``ROOT/.venv``.
     local_code = [
-        path for path in code if path.resolve().is_relative_to(ROOT.resolve())
+        path
+        for path in code
+        if path.resolve().is_relative_to(ROOT.resolve())
+        and not {".venv", "site-packages"}
+        & set(path.resolve().relative_to(ROOT.resolve()).parts)
     ]
     for path, setting in zip(reference, ("graphml_value_sha256", "peaks_value_sha256")):
         digest = value_digest(path)
@@ -179,7 +184,6 @@ def comparison_stage(settings: dict[str, Any], *, context: Any | None = None) ->
             "candidate_selection": candidate_selection_fingerprint(
                 settings, context=context
             ),
-            "sources": hash_sources(code),
             "full_analysis": baseline.get("fingerprint"),
             **({"outside_input_sha256": outside_inputs} if outside_inputs else {}),
         },

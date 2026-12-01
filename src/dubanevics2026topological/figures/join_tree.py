@@ -39,7 +39,7 @@ from ._charts import (
     publication_scalar_scales,
     tree_chart,
 )
-from .labels import graph_label
+from ..labels import graph_label
 from .palette import BAND_GREY
 
 FIGURE_ID = "full_join_tree"

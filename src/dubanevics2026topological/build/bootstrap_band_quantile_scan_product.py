@@ -6,7 +6,8 @@ stage. This product verifies them against the cached bootstrap checkpoint and
 publishes them, so the two scan figures become pure presentation.
 
 Locks are taken in a fixed order: the bootstrap checkpoint, then the scan
-directory. The raw bytes of every consumed file are hashed inside those windows.
+directory (released separately). The raw bytes of every consumed file are hashed
+inside those windows.
 """
 
 from __future__ import annotations
@@ -25,6 +26,12 @@ from ..analysis.checkpoint import checkpoint_lock
 from ..landscape.products import _publish
 from ..results import RunContext
 from ..simplification import checkpoint_identity
+from ..simplification.bootstrap_smoothed_tree import (
+    ARTIFACTS as bootstrap_artifacts,
+)
+from ..simplification.bootstrap_smoothed_tree import (
+    SLOT_RECORD as bootstrap_slot_record,
+)
 from ..simplification.bootstrap_smoothed_tree import (
     cache_dir as bootstrap_cache_dir,
 )
@@ -47,29 +54,24 @@ def _file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _tree_hashes(directory: Path, prefix: str) -> dict[str, str]:
-    hashes: dict[str, str] = {}
-    if directory.is_dir():
-        for path in sorted(directory.rglob("*")):
-            if path.is_file() and not path.name.startswith("."):
-                key = f"{prefix}/{path.relative_to(directory).as_posix()}"
-                hashes[key] = _file_sha256(path)
-    return hashes
-
-
 def _bootstrap_inputs(context: RunContext) -> dict[str, str]:
-    """Raw-byte sha256 of the bootstrap checkpoint and working slot files.
+    """Raw-byte sha256 of the bootstrap working slot files this product consumes.
 
-    The caller must hold the bootstrap checkpoint lock.
+    Only the slot's fixed files are hashed (stray files are ignored): the processed
+    deposit reproduces their bytes, while the published checkpoint folder holds a
+    machine-specific stage record that a restore never recreates. A missing expected
+    slot file raises ``FileNotFoundError``. The caller must hold the bootstrap
+    checkpoint lock.
     """
-    hashes = {
-        **_tree_hashes(bootstrap_checkpoint_dir(context), "bootstrap/checkpoint"),
-        **_tree_hashes(bootstrap_cache_dir(context), "bootstrap/slot"),
-    }
-    if not hashes:
-        raise FileNotFoundError(
-            "Bootstrap checkpoint artifacts missing; run `just bootstrap-smoothed-tree`."
-        )
+    slot = bootstrap_cache_dir(context)
+    hashes: dict[str, str] = {}
+    for name in sorted((*bootstrap_artifacts, bootstrap_slot_record)):
+        path = slot / name
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Bootstrap slot file {path} missing; run `just bootstrap-smoothed-tree`."
+            )
+        hashes[f"bootstrap/slot/{name}"] = _file_sha256(path)
     return hashes
 
 
@@ -144,15 +146,13 @@ def build_bootstrap_band_quantile_scan_product(
     settings = load_settings(context=context)
     scan_dir = scan_module.scan_dir(context)
 
-    # The bootstrap reader takes the checkpoint lock itself, so hash before and
-    # after it, inside the lock, and require the bytes to be unchanged.
+    # One bootstrap lock covers the read, which restores the slot from the processed
+    # deposit when output/ has none, and the hashing of the slot it leaves.
     with checkpoint_lock(bootstrap_checkpoint_dir(context), BOOTSTRAP_LABEL):
-        before = _bootstrap_inputs(context)
-    result = load_cached_bootstrap_smoothed_tree(settings=settings, context=context)
-    with checkpoint_lock(bootstrap_checkpoint_dir(context), BOOTSTRAP_LABEL):
+        result = load_cached_bootstrap_smoothed_tree(
+            settings=settings, context=context, lock=False
+        )
         bootstrap_hashes = _bootstrap_inputs(context)
-        if bootstrap_hashes != before:
-            raise RuntimeError("bootstrap checkpoint changed while it was read; retry.")
         # Restoring missing tables locks the scan directory itself (fixed order).
         scan_module.ensure_scan_tables(settings, result, context=context)
         with checkpoint_lock(scan_dir, SCAN_LABEL):

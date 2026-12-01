@@ -8,12 +8,12 @@ files are ignored by Git (full size), and rebuilt from the record by the recipes
 
 ## Processed data
 
-`data/processed/` (ignored by Git) holds every finished result; it is written by `just all`. No
-`data/processed/` deposit exists yet, so `just fetch-data` (which would download it from the record
-named by `zenodo_record` in `config/data.toml`, now empty) stays unavailable until one is published.
+`data/processed/` (ignored by Git) holds every finished result; it is written by `just all`, or
+downloaded by `just fetch-data` from the Zenodo record named by `zenodo_record` in `config/data.toml`
+(results concept DOI 10.5281/zenodo.24545427).
 `just figures` renders from it and computes nothing; `just check-manifest` compares the folder with
 `MANIFEST.tsv` (path, bytes, sha256).
-The BarSeq counts the growth-rate stage reads come from barseqfit (`just barseq-export`).
+The BarSeq counts the growth-rate stage reads come from barseqfit (`just barseqfit-export`).
 
 ## Rebuild
 
@@ -77,11 +77,13 @@ the GraphML nodes and edges with their attributes. A mismatch is a stop-and-repo
 ## Earlier copy
 
 The copies in use before the rebuild came from a clean Topographer checkout from before
-`topographer v0.5.0` (2026-10-03 and 2026-10-04):
+`topographer v0.5.0` (2026-10-03 and 2026-10-04). A fresh `just make-raw` does not reproduce
+their bytes (the Parquet and GraphML writers differ between platforms and builds), so no byte
+hash of them is kept; use `just check-raw-against` above to compare by value.
 
-| File | Size | SHA-256 |
-| --- | ---: | --- |
-| `papkou2023_fitness_wt.parquet` | 8.1 MB | `a3f3fd421b7ad7d05c7ae870c190f2d0b5a4e998bfffb3b8f76652a37882e4b4` |
-| `papkou2023_fitness_diff.parquet` | 111 MB | `44fcd723d360a73df9187fc66e66d2d28d0b9b5985984d0be8f0d56e3c8ffd5d` |
-| `papkou2023_graph.graphml` | 145 MB | `8a83925aec4aeb08eeeeb446e79ffaffad11efe81f4d912dc9be77d189204dad` |
-| `papkou2023_peaks.csv` | 5.0 KB | `362726e64ce215d2f0dfffaefe43d7a824224de06c4083e937c07aaac57d01a5` |
+| File | Size |
+| --- | ---: |
+| `papkou2023_fitness_wt.parquet` | 8.1 MB |
+| `papkou2023_fitness_diff.parquet` | 111 MB |
+| `papkou2023_graph.graphml` | 145 MB |
+| `papkou2023_peaks.csv` | 5.0 KB |

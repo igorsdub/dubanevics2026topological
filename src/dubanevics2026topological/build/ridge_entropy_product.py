@@ -18,6 +18,7 @@ from ..analysis.ridge_entropy import build_ridge_entropy
 from ..analysis.ridges import RIDGE_NAMES
 from ..landscape.products import _publish, _sha256
 from ..results import RunContext, format_label
+from ..results.lookup import load_for_parent
 from . import landscape_summary_inputs
 from .landscape_summary_inputs import Loader, _landscape_for, _parent, _verified
 from .ridges_product import _LABEL_KEYS, _reference, _ridge_tree, _summits
@@ -42,6 +43,20 @@ def check_membership(
             raise ValueError(
                 f"{name} ridge membership of the ridges product differs from the tree."
             )
+
+
+def _ridges_for(context: RunContext, tree: Any, params: Mapping[str, Any]) -> Any:
+    """The ridges product built from this tree, ignoring older ones of the same state."""
+    ridges = load_for_parent(
+        "ridges",
+        format_label("ridges", dict(params)),
+        parent_product="tree",
+        parent_sha256=tree.manifest.scientific_id_sha256,
+        context=context,
+    )
+    if ridges.report.status != "full" or not ridges.report.byte_integrity:
+        raise ValueError(f"Unverified or incomplete ridges: {ridges.label}")
+    return ridges
 
 
 def build_ridge_entropy_products(
@@ -75,7 +90,7 @@ def build_ridge_entropy_products(
             for key, value in tree.manifest.scientific_identity.items()
             if key in _LABEL_KEYS
         }
-        ridges = _verified(loader, "ridges", format_label("ridges", params))
+        ridges = _ridges_for(context, tree, params)
         members = pl.read_parquet(ridges.artifacts["members.parquet"])
         vertices = pl.read_parquet(landscape.artifacts["vertices.parquet"])
         if set(members["member_dna_sequence"]) != set(vertices["dna_sequence"]):

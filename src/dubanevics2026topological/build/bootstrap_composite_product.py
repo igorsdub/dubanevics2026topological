@@ -156,10 +156,15 @@ def load_panel_product(context: Any, settings: Mapping[str, Any], selection: Any
     band = active_band_identity(checkpoint, settings, selection)
     presentation = presentation_digest(settings)
     renderer = renderer_dependency_digest()
+    # The slot hashes select the current product among rebuilt ones of one identity.
+    provenance = _bootstrap_inputs(context)
     product = load(
         PRODUCT_TYPE,
         context=context,
-        expected={"scientific_identity": {"panel": identity, "band_sha256": band, "presentation_sha256": presentation, "renderer_sha256": renderer}},
+        expected={
+            "scientific_identity": {"panel": identity, "band_sha256": band, "presentation_sha256": presentation, "renderer_sha256": renderer},
+            "data_provenance": provenance,
+        },
     )
     if product.report.status != "full" or not product.report.byte_integrity:
         raise ValueError("Bootstrap composite panel product is not fully verified.")
@@ -170,8 +175,6 @@ def load_panel_product(context: Any, settings: Mapping[str, Any], selection: Any
         raise ValueError("Bootstrap composite panel presentation settings differ.")
     if product.manifest.scientific_identity.get("renderer_sha256") != renderer:
         raise ValueError("Bootstrap composite panel renderer sources differ.")
-    if product.manifest.data_provenance != _bootstrap_inputs(context):
-        raise ValueError("Bootstrap composite panel checkpoint artifacts differ.")
     if "panel.json" not in product.artifacts:
         raise ValueError("Bootstrap composite panel product lacks panel.json.")
     panel = json.loads(product.artifacts["panel.json"].read_text(encoding="utf-8"))

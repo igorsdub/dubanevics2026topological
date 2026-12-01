@@ -37,7 +37,7 @@ from ._charts import peak_annotation_kinds, peak_annotation_style
 from ._count_labels import count_label_text
 from ._four_graphs import PANELS, STATES, panel_title
 from ._leaf_data import LeafTables, band_heading, figure_graph, fitness_axis, leaf_tables
-from .labels import fdr_level_text, settings_fdr_q
+from ..labels import fdr_level_text, settings_fdr_q
 from .palette import EMPHASIS_BLACK, PEAK_GREY, SYNONYMOUS_GREEN
 
 SUFFIX = "leaf_swarm"

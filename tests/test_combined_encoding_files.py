@@ -78,7 +78,7 @@ def test_the_manuscript_numbers_the_overlaid_combined_published_fdr_figures() ->
         if entry.get("section") == "supplementary"
     }
     assert supplementary["papkou_fdr_tree_combined"] == (
-        "tree_persistence_combined__thr=published_fdr=by_q=0.05_tree=nominal_style=annotated"
+        "tree_persistence_combined_left_histogram__thr=published_fdr=by_q=0.05_tree=nominal_style=annotated"
     )
     assert supplementary["papkou_fdr_bootstrapped_combined"] == (
         "bootstrap_combined__thr=published_fdr=by_q=0.05_draws=10000_seed=20261019"
@@ -93,6 +93,35 @@ def test_the_manuscript_numbers_the_overlaid_combined_published_fdr_figures() ->
         (source or "").startswith("tree_persistence_combined__thr=reflected_fdr")
         for source in supplementary.values()
     )
+
+
+def test_main_text_figure_4_is_the_nominal_papkou_combined_tree() -> None:
+    entries = tomllib.loads((ROOT / "config/manuscript.toml").read_text("utf-8"))["figure"]
+    (four,) = [entry for entry in entries if entry.get("number") == "4"]
+    assert four["section"] == "main"
+    assert four["desc"] == "papkou_tree_combined"
+    assert four["source"] == (
+        "tree_persistence_combined_left_histogram__thr=published_fdr=none_tree=nominal_style=annotated"
+    )
+    # The source is a file the combined view writes for the published (no FDR) tree,
+    # with the fitness histogram at the left of the tree.
+    name = single_result_figure_name(
+        "tree_persistence_combined_left_histogram",
+        {"thr": "published", "fdr": "none", "tree": "nominal", "hash": "a1b2c3d4"},
+        "annotated",
+        "png",
+    )
+    assert shelf_stem(name.replace("_hash=a1b2c3d4", "")) == four["source"] + ".png"
+    # The two-row biology figure stays registered but is no longer numbered.
+    assert figures.get_spec("published_tree_persistence_biology")
+    # It is a canonical, unnumbered entry: tracked in canonical/, no manuscript number.
+    biology = [e for e in entries if e.get("source") == "published_tree_persistence_biology"]
+    assert len(biology) == 1
+    assert biology[0]["section"] == "canonical" and "number" not in biology[0]
+    figures_toml = tomllib.loads((ROOT / "config/figures.toml").read_text("utf-8"))
+    assert "published" in figures_toml["story_views"]["nominal_trees"]
+    assert figures_toml["story_views"]["main_render_trees"] == ["published"]
+    assert figures_toml["story_views"]["main_render_histogram"] is False
 
 
 def test_leaf_swarm_2x2_is_retired() -> None:

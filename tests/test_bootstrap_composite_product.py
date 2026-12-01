@@ -1,5 +1,6 @@
 """Composite panel products must be verified against their own variant."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from contextlib import nullcontext
 
@@ -50,6 +51,7 @@ def test_loader_rejects_different_variant(tmp_path, monkeypatch):
         artifacts={"panel.json": chart},
     )
     monkeypatch.setattr(product, "load", lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {})
     monkeypatch.setattr(product, "active_band_identity", lambda *args: "band")
     with pytest.raises(ValueError, match="different scientific identity"):
         product.load_panel_product(SimpleNamespace(variant_name="point_papkou_original"), settings, selection, object())
@@ -59,6 +61,7 @@ def test_loader_rejects_unverified_product(monkeypatch):
     settings, selection = _case()
     loaded = SimpleNamespace(report=SimpleNamespace(status="partial", byte_integrity=False))
     monkeypatch.setattr(product, "load", lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {})
     monkeypatch.setattr(product, "active_band_identity", lambda *args: "band")
     with pytest.raises(ValueError, match="not fully verified"):
         product.load_panel_product(SimpleNamespace(variant_name="point_papkou_original"), settings, selection, object())
@@ -73,27 +76,9 @@ def test_loader_rejects_different_band(tmp_path, monkeypatch):
         artifacts={},
     )
     monkeypatch.setattr(product, "load", lambda *args, **kwargs: loaded)
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {})
     monkeypatch.setattr(product, "active_band_identity", lambda *args: "current-band")
     with pytest.raises(ValueError, match="band identity differs"):
-        product.load_panel_product(SimpleNamespace(variant_name="point_papkou_original"), settings, selection, object())
-
-
-def test_loader_rejects_changed_checkpoint_artifacts(monkeypatch):
-    settings, selection = _case()
-    identity = product.expected_panel_identity("point_papkou_original", settings, selection)
-    loaded = SimpleNamespace(
-        manifest=SimpleNamespace(
-            scientific_identity={"panel": identity, "band_sha256": "band", "presentation_sha256": product.presentation_digest(settings), "renderer_sha256": "renderer"},
-            data_provenance={"hills": "old"},
-        ),
-        report=SimpleNamespace(status="full", byte_integrity=True),
-        artifacts={},
-    )
-    monkeypatch.setattr(product, "load", lambda *args, **kwargs: loaded)
-    monkeypatch.setattr(product, "active_band_identity", lambda *args: "band")
-    monkeypatch.setattr(product, "renderer_dependency_digest", lambda: "renderer")
-    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {"hills": "new"})
-    with pytest.raises(ValueError, match="checkpoint artifacts differ"):
         product.load_panel_product(SimpleNamespace(variant_name="point_papkou_original"), settings, selection, object())
 
 
@@ -171,3 +156,38 @@ def test_loader_rejects_stale_renderer(monkeypatch):
     monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {"hills": "digest"})
     with pytest.raises(ValueError, match="renderer.*differ"):
         product.load_panel_product(SimpleNamespace(variant_name="point_papkou_original"), settings, selection, object())
+
+def test_loader_picks_the_panel_whose_checkpoint_inputs_are_current(tmp_path, monkeypatch):
+    """A rebuilt panel sits beside the old one with the same identity; only provenance differs."""
+    from dubanevics2026topological.landscape.products import _publish
+    from dubanevics2026topological.results import MissingProductError, RunContext
+
+    settings, selection = _case()
+    variant = "point_papkou_original"
+    band = "band"
+    monkeypatch.setattr(product, "renderer_dependency_digest", lambda: "renderer")
+    monkeypatch.setattr(product, "active_band_identity", lambda *args: band)
+    identity = product.panel_product_identity(variant, settings, selection, band)
+    context = RunContext(output_root=tmp_path / "output", variant_name=variant)
+
+    def publish(provenance, marker):
+        def write(directory):
+            (directory / "panel.json").write_text('{"mark":"%s"}' % marker)
+
+        _publish(
+            product.PRODUCT_TYPE, {}, identity,
+            context=context, input_data_sha256s=provenance, parents=(),
+            code_paths=(Path(__file__),), write_artifacts=write,
+        )
+
+    publish({"slot/hills": "old"}, "old")
+    publish({"slot/hills": "new"}, "new")
+    assert len(list((context.output_root / product.PRODUCT_TYPE).glob("*_hash=*"))) == 2
+
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {"slot/hills": "new"})
+    assert product.load_panel_product(context, settings, selection, object())["mark"] == "new"
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {"slot/hills": "old"})
+    assert product.load_panel_product(context, settings, selection, object())["mark"] == "old"
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda *args: {"slot/hills": "other"})
+    with pytest.raises(MissingProductError):
+        product.load_panel_product(context, settings, selection, object())

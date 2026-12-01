@@ -19,8 +19,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from ..retired_environment import check_retired_environment
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
-ENV_DATA_CONFIG = "FITNESSTREE_DATA_CONFIG"
+ENV_DATA_CONFIG = "DUBANEVICS2026TOPOLOGICAL_DATA_CONFIG"
 CHUNK = 1 << 20
 
 Opener = Callable[[urllib.request.Request], Any]
@@ -31,8 +33,9 @@ class Md5Mismatch(RuntimeError):
 
 
 def load_config(path: Path | None = None) -> dict[str, Any]:
-    """Read config/data.toml (or $FITNESSTREE_DATA_CONFIG, or ``path``)."""
+    """Read config/data.toml (or $DUBANEVICS2026TOPOLOGICAL_DATA_CONFIG, or ``path``)."""
     if path is None:
+        check_retired_environment()
         env = os.environ.get(ENV_DATA_CONFIG)
         path = Path(env) if env else REPO_ROOT / "config" / "data.toml"
     with open(path, "rb") as handle:

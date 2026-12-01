@@ -9,13 +9,13 @@ import altair as alt
 
 from ._charts import tree_histogram_chart_config
 from ._count_labels import count_label_text
-from .labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD, graph_label
+from ..labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD, graph_label
 from .tree_histogram import build_bootstrap_tree_histogram_figure
 
 FIGURE_ID = "bootstrap_four_graphs"
 # Text of the pixel-positioned keys the first panel alone keeps: the count colour bar
 # title and the wild-type entry of the tree key.
-KEY_TEXTS = frozenset({"Branch vertex count", "Wild type", "Stop codon containing peaks"})
+KEY_TEXTS = frozenset({"Sequences", "Branch vertex count", "Wild type", "Stop codon containing peaks"})
 
 PANEL_ORDER = (
     ("threshold=published_fdr=none", f"{graph_label('published')} · {PAPKOU_THRESHOLD} · point estimate"),

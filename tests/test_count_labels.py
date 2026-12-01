@@ -859,3 +859,22 @@ def test_rotated_step_labels_hang_a_digit_wide_under_the_step():
     assert box[2] - box[0] == pytest.approx(13 * ROTATED_THICKNESS)
     assert box[3] - box[1] == pytest.approx(estimate_text_width("456", 13))
     assert row["leader_x"] is None
+
+
+def test_no_wild_type_text_box_is_reserved_when_the_text_is_not_drawn():
+    source = type(
+        "Source",
+        (),
+        {
+            "wild_type_marker_table": pl.DataFrame(
+                {"x": [5.0], "y": [0.5], "marker_label": ["WT"]}
+            )
+        },
+    )()
+    drawn = marker_boxes(RENDERING, GEOMETRY, wild_type_source=source)
+    hidden = marker_boxes(
+        {**RENDERING, "wild_type_label": False}, GEOMETRY, wild_type_source=source
+    )
+    # The star's own box stays; only the text box goes.
+    assert len(drawn) == len(hidden) + 1
+    assert hidden == drawn[:-1]

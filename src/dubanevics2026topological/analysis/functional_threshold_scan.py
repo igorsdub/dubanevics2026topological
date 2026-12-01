@@ -122,7 +122,7 @@ CONFIG_KEYS = (
 # ``EXECUTION_KEYS`` pattern; ``stages.EXECUTION_KEYS`` lists the same name).
 EXECUTION_KEYS = ("n_jobs",)
 DEFAULT_N_JOBS = 8
-ENV_N_JOBS = "FITNESSTREE_N_JOBS"
+ENV_N_JOBS = "DUBANEVICS2026TOPOLOGICAL_N_JOBS"
 
 CELL_SCHEMA = {
     "family": pl.String,
@@ -754,7 +754,7 @@ def _resample_rows(
 def resolve_n_jobs(
     config: Mapping[str, Any], environ: Mapping[str, str] | None = None
 ) -> int:
-    """Worker count: ``$FITNESSTREE_N_JOBS`` when set, else the table's ``n_jobs``, else 8.
+    """Worker count: ``$DUBANEVICS2026TOPOLOGICAL_N_JOBS`` when set, else the table's ``n_jobs``, else 8.
 
     A blank variable asks for nothing; any other value must be a positive integer in
     plain ASCII digits, or ``ValueError`` names the variable. The count never changes a

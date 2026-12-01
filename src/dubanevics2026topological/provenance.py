@@ -30,7 +30,7 @@ from typing import Any
 
 from .analysis.git_stamp import untag as without_git
 
-__all__ = ["upstream_identity", "without_git"]
+__all__ = ["bootstrap_identity", "upstream_identity", "without_git"]
 
 
 def upstream_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
@@ -52,4 +52,35 @@ def upstream_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
                 f"(found keys: {sorted(provenance)}); rebuild the upstream stage."
             )
         identity[key] = provenance[key]
+    return identity
+
+
+def bootstrap_identity(provenance: Mapping[str, Any]) -> dict[str, Any]:
+    """Key a downstream stage on a bootstrap checkpoint's fingerprint minus its volatile entries, and its artefact hashes.
+
+    The record's stored ``fingerprint`` lists the digests of code files, of
+    ``uv.lock`` and of Topographer's installed files (with install paths). This
+    helper projects it through ``checkpoint_identity.scientific_fingerprint``,
+    which drops those volatile entries and keeps the result settings, the
+    candidate functional threshold, the input dataset digests and the growth
+    identity. The ``artifacts`` hashes are kept whole. The band setting is
+    covered only through those artefact hashes, because
+    ``scientific_fingerprint`` drops ``band_quantile``, ``core_threshold`` and
+    ``consensus_peak_frequency`` from ``config``.
+
+    Limit: ``summary.json`` is one of the bootstrap artefacts and holds the whole
+    stored fingerprint and wall-clock timings, so a re-run of the bootstrap that
+    rewrites the record changes ``artifacts["summary.json"]`` and therefore the
+    key, even with identical science. The key is stable when the record's bytes
+    are copied unchanged (a restore or a publish to ``data/processed/``), which
+    is the case that matters for rendering from there.
+
+    Raises ``KeyError`` as ``upstream_identity`` does, and also when
+    ``fingerprint`` has no ``config``.
+    """
+    # Imported here: ``simplification`` imports modules that import this one.
+    from .simplification.checkpoint_identity import scientific_fingerprint
+
+    identity = upstream_identity(provenance)
+    identity["fingerprint"] = scientific_fingerprint(identity["fingerprint"])
     return identity

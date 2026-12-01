@@ -173,12 +173,13 @@ def test_unchanged_outputs_are_reused(incremental_build) -> None:
 
 def test_appearance_edit_rerenders_only_selected_figure(incremental_build) -> None:
     settings, builds, _, _ = incremental_build
-    build_figures()
+    both = ("full_tree_persistence", "linked_tree_persistence")
+    build_figures(both)
     builds.clear()
     settings["figures"]["figures"]["full_tree_persistence"][
         "appearance"
     ]["width"] = 11
-    rendered = build_figures()
+    rendered = build_figures(both)
     assert len(rendered) == 6
     # The linked figure has one vanilla export under its plain id; the full-graph
     # figure keeps an annotated and a vanilla export.
@@ -457,6 +458,15 @@ def test_unknown_figure_selection_is_rejected(incremental_build) -> None:
         build_figures(("typo",))
 
 
+def test_unknown_figure_id_suggests_the_registered_id() -> None:
+    from dubanevics2026topological.build.figures import _unknown_ids_message
+
+    message = _unknown_ids_message(
+        {"papkou_agreemnt"}, ["papkou_agreement", "graph_codon_entropy"]
+    )
+    assert "did you mean papkou_agreement" in message
+
+
 def test_png_render_passes_configured_300_dpi_without_changing_svg_options(
     tmp_path: Path,
 ) -> None:
@@ -666,3 +676,42 @@ def test_a_figure_that_cannot_be_stripped_leaves_no_stale_twin(
     assert paths  # nothing raised; canonical keeps today's chart
     assert not twin.exists()
     assert not twin_record.exists()
+
+
+def test_multi_output_records_describe_the_main_render_truthfully(tmp_path, monkeypatch):
+    from dubanevics2026topological.build import figures as build_module
+    from dubanevics2026topological.figures.story_views import FigureOutput
+
+    monkeypatch.setattr(build_module, "OUTPUT", tmp_path / "output")
+    monkeypatch.setattr(build_module, "FIGURE_DIR", tmp_path / "output/figures")
+    record_dir = tmp_path / "output/figures/.records"
+    monkeypatch.setattr(build_module, "RECORD_DIR", record_dir)
+    monkeypatch.setattr(
+        build_module,
+        "_render_one",
+        lambda chart, target, format_name, png_dpi=None: (
+            target.parent.mkdir(parents=True, exist_ok=True),
+            target.write_bytes(b"x"),
+        ),
+    )
+    monkeypatch.setattr(build_module, "without_headings", lambda chart: (chart, 0))
+    outputs: list = []
+    failed = build_module._render_outputs(
+        [
+            FigureOutput("with_main", lambda: "twin", main=lambda: "main"),
+            FigureOutput("without_main", lambda: "twin"),
+        ],
+        formats=("png",),
+        titled_twins=True,
+        png_dpi=96,
+        dependency={"headings": "stale"},
+        rendered_now=set(),
+        outputs=outputs,
+    )
+    assert failed == []
+    notes = {
+        stem: json.loads((record_dir / f"{stem}.png.json").read_text())["headings"]
+        for stem in ("with_main", "without_main")
+    }
+    assert "main render" in notes["with_main"] and "root heading only" not in notes["with_main"]
+    assert "root heading only" in notes["without_main"]

@@ -35,7 +35,7 @@ def test_horton_strahler_colors_run_from_light_orange_to_dark_brown_orange() -> 
 
 def test_configured_horton_strahler_colors_are_the_palette() -> None:
     figures = tomllib.loads((ROOT / "config" / "figures.toml").read_text())
-    metrics = figures["figures"]["study_tree_persistence_metrics"]
+    metrics = figures["figures"]["published_tree_persistence_metrics"]
     assert tuple(metrics["horton_strahler_colors"]) == palette.HORTON_STRAHLER_COLORS
 
 

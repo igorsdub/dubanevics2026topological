@@ -38,12 +38,18 @@ from ._charts import (
     count_domain,
     empty_rule_layer,
     padded_scalar_domain,
+    biology_persistence_marker_layer,
+    peak_annotation_kinds,
     peak_marker_layers,
     persistence_with_counts,
     plot_data_with_metrics,
     plot_data_with_saved_metrics,
     selected_view_as_tree,
     stop_codon_nodes,
+    synonymous_branch_layer,
+    synonymous_leaf_edges,
+    synonymous_leaf_segments,
+    tree_population,
     wild_type_identities,
 )
 from ._count_labels import branch_count_labels
@@ -55,10 +61,12 @@ from .candidate_tree_biology import (
     outcome_legend_entries,
     visible_segments,
 )
-from .labels import TOPOGRAPHER_FDR_BOOTSTRAPPED
-from .palette import OUTCOME_COLORS, SURVIVES_COLOR, tree_panel_size
+from ..labels import TOPOGRAPHER_FDR_BOOTSTRAPPED
+from .palette import OUTCOME_COLORS, SURVIVES_COLOR, SYNONYMOUS_GREEN, tree_panel_size
 
 FIGURE_ID = "candidate_tree_bootstrap_biology"
+# The same figure with the fitness histogram vertical at the left of each row's tree.
+LEFT_HISTOGRAM_FIGURE_ID = "candidate_tree_bootstrap_biology_left_histogram"
 # The core-rule outcomes a hill of the checkpoint can have (the global-stability
 # figure checks the checkpoint's hills against them) and the band outcomes drawn
 # here.
@@ -104,6 +112,12 @@ DEFAULT_LEGEND_LABELS = {
     "survives": "survives: persistence > threshold ({count})",
     "absorbed": "absorbed: persistence ≤ threshold ({count})",
 }
+# The main render (no headings) has a narrower key; ``main_legend_labels`` in
+# ``figures.toml`` overrides these.
+DEFAULT_MAIN_LEGEND_LABELS = {
+    "survives": "survives ({count})",
+    "absorbed": "absorbed ({count})",
+}
 
 
 def format_lines(template: Any, **values: Any) -> str | list[str]:
@@ -124,13 +138,20 @@ def band_colors(rendering: dict[str, Any]) -> dict[str, str]:
 
 
 def legend_labels(
-    rendering: dict[str, Any], counts: Mapping[str, str]
+    rendering: dict[str, Any], counts: Mapping[str, str], *, headings: bool = True
 ) -> dict[str, str]:
-    """Return each band outcome's legend label with its peak count (display text) filled in."""
+    """Return each band outcome's legend label with its peak count (display text) filled in.
+
+    The titled twin (``headings=True``) uses ``legend_labels``; the main render uses the
+    shorter ``main_legend_labels``.
+    """
     templates = {
         **DEFAULT_LEGEND_LABELS,
         **dict(rendering.get("legend_labels", {})),
     }
+    if not headings:
+        templates.update(DEFAULT_MAIN_LEGEND_LABELS)
+        templates.update(dict(rendering.get("main_legend_labels", {})))
     return {name: templates[name].format(count=counts[name]) for name in counts}
 
 
@@ -225,32 +246,54 @@ def persistence_markers(
     annotations: Mapping[str, str],
     biology_rendering: dict[str, Any],
     wild_type: frozenset[str] = frozenset(),
+    synonymous: frozenset[str] = frozenset(),
 ) -> list[Any]:
     """Return the diagram-marker layers of every category, in ``order``.
 
     A category's peaks are filled in the category's colour (ADR 0012: mid-grey
     survives, black absorbed), except stop-codon and wild-type peaks, which take
-    their annotation's colour.
+    their annotation's colour. ``synonymous`` names the synonymous leaves: a plain
+    one (no stop codon, not the wild type) is drawn in the synonymous green in place of
+    its outcome colour, as on the full-graph figure; a stop-codon peak stays crimson
+    and the wild type its star.
     """
-    return [
-        layer
-        for category in order
-        for layer in peak_marker_layers(
-            pairs.filter(
-                pl.col("birth_label").is_in(
-                    [
-                        peak
-                        for peak, name in category_by_peak.items()
-                        if name == category
-                    ]
-                )
-            ),
-            biology_rendering,
-            color=colors[category],
-            annotation=annotations[category],
-            wild_type=wild_type,
+    layers: list[Any] = []
+    for category in order:
+        table = pairs.filter(
+            pl.col("birth_label").is_in(
+                [peak for peak, name in category_by_peak.items() if name == category]
+            )
         )
-    ]
+        green = pl.Series(
+            [
+                kind is None and label in synonymous
+                for kind, label in zip(
+                    peak_annotation_kinds(table, wild_type=wild_type),
+                    table["birth_label"].to_list(),
+                    strict=True,
+                )
+            ],
+            dtype=pl.Boolean,
+        )
+        layers.extend(
+            peak_marker_layers(
+                table.filter(~green),
+                biology_rendering,
+                color=colors[category],
+                annotation=annotations[category],
+                wild_type=wild_type,
+            )
+        )
+        if green.any():
+            layers.append(
+                biology_persistence_marker_layer(
+                    table.filter(green),
+                    biology_rendering,
+                    color=str(biology_rendering.get("synonymous_color", SYNONYMOUS_GREEN)),
+                    annotation="Synonymous peak branch",
+                )
+            )
+    return layers
 
 
 def stale(reason: str) -> RuntimeError:
@@ -269,12 +312,34 @@ def view_stop_points(view: Any) -> pl.DataFrame:
 
 
 def build_candidate_tree_bootstrap_biology_figure(
-    analysis: dict[str, Any], settings: dict[str, Any]
+    analysis: dict[str, Any],
+    settings: dict[str, Any],
+    *,
+    headings: bool = True,
+    left_histogram: bool = False,
 ) -> Any:
-    """Colour peaks by survival of the bootstrapped threshold over the nominal and band-simplified tree."""
+    """Colour peaks by survival of the bootstrapped threshold over the nominal and band-simplified tree.
+
+    ``left_histogram`` draws the variant ``candidate_tree_bootstrap_biology_left_histogram``:
+    the same rows, each with the fitness histogram vertical at the left of its tree. Its
+    own ``[figures.candidate_tree_bootstrap_biology_left_histogram]`` table only adds to
+    (or overrides) the figure's.
+
+    ``headings=True`` (the titled twin) gives each row its title and subtitle;
+    ``headings=False`` (the main render, Figure 8) has no row titles or subtitles and
+    puts the panel letters A (nominal row) and B (bootstrap-simplified row) on the tree panels.
+    """
     appearance, rendering, stop_rendering, biology_rendering = biology_renderings(
         settings, FIGURE_ID
     )
+    population = None
+    if left_histogram:
+        own = settings["figures"]["figures"].get(LEFT_HISTOGRAM_FIGURE_ID, {})
+        appearance = {**appearance, **own}
+        rendering = {**rendering, **own}
+        stop_rendering = rendering
+        biology_rendering = {**biology_rendering, **own}
+        population = tree_population(analysis["bootstrap_tree"], analysis, "candidate")
     quantities = analysis["manuscript_quantities"]
     candidate = analysis["landscapes"]["candidate_clamped"]
     cached = analysis["bootstrap_smoothed"]
@@ -340,7 +405,9 @@ def build_candidate_tree_bootstrap_biology_figure(
     }
 
     nominal_labels = legend_labels(
-        rendering, {"survives": shown_survivors, "absorbed": shown_absorbed}
+        rendering,
+        {"survives": shown_survivors, "absorbed": shown_absorbed},
+        headings=headings,
     )
     key = OutcomeKey(
         outcome_legend_entries(BAND_ORDER, nominal_labels, colors, nominal_counts),
@@ -371,6 +438,11 @@ def build_candidate_tree_bootstrap_biology_figure(
                 old_phrase, new_phrase
             )
 
+    # The nominal row's synonymous leaves: the full-graph figure's definition (a peak
+    # whose adjacent saddle has its amino-acid sequence), applied to this tree. The
+    # band-simplified row marks none.
+    synonymous_edges = synonymous_leaf_edges(data)
+    synonymous_leaves = frozenset(synonymous_edges["target_label"].to_list())
     top = BiologyRow(
         data=data,
         pairs=pairs,
@@ -383,7 +455,11 @@ def build_candidate_tree_bootstrap_biology_figure(
                 colors,
                 rendering,
             ),
+            synonymous_branch_layer(
+                synonymous_leaf_segments(data, synonymous_edges), rendering
+            ),
         ],
+        synonymous_leaves=synonymous_leaves,
         outcome_key=key,
         persistence_markers=persistence_markers(
             pairs,
@@ -393,6 +469,7 @@ def build_candidate_tree_bootstrap_biology_figure(
             annotations,
             biology_rendering,
             wild_type_identities(tree_analysis),
+            synonymous_leaves,
         ),
         band=tau,
         outcome_markers=True,
@@ -431,7 +508,17 @@ def build_candidate_tree_bootstrap_biology_figure(
         count_domain=band_counts,
         tree_labels=branch_count_labels(
             band_data,
-            rendering,
+            # The nominal row's diagram key names the wild type when it is a peak
+            # there, and the star then carries no "WT" text on any row; the main render
+            # keys the wild type under each tree and writes no "WT" text at all.
+            {
+                **rendering,
+                "wild_type_label": headings
+                and not (
+                    wild_type_identities(tree_analysis)
+                    & set(pairs["birth_label"].to_list())
+                ),
+            },
             size=panel_size,
             y_domain=padded_scalar_domain(candidate.scalar_domain, rendering),
             stop_points=band_stops,
@@ -480,4 +567,6 @@ def build_candidate_tree_bootstrap_biology_figure(
         stop_rendering=stop_rendering,
         biology_rendering=biology_rendering,
         rows=(top, bottom),
+        headings=headings,
+        population=population,
     )

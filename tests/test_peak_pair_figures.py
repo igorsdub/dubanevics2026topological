@@ -18,17 +18,21 @@ from dubanevics2026topological.analysis.peak_pair_distances import (
 )
 from dubanevics2026topological.figures import registry
 from dubanevics2026topological.figures.peak_pair_figures import (
+    COMBINED_ID,
     COMPARISONS,
     DIRECT_VIA_ID,
     MATRICES_ID,
     SCATTER_ID,
     build_peak_pair_direct_via_saddle_figure,
+    build_peak_pair_distances_combined_figure,
     build_peak_pair_hamming_fitness_scatter_figure,
     build_peak_pair_matrices_figure,
     diagonal_summary,
+    difference_histograms,
     direct_via_cells,
     fitness_ticks,
     jittered,
+    legend_counts,
     legend_ticks,
     matrix_cells,
     padded_range,
@@ -611,15 +615,18 @@ def test_padded_range_survives_zero_range() -> None:
     assert padded_range(0, 10) == pytest.approx([-0.5, 10.5])
 
 
-def test_fitness_markers_are_filled_and_transparent(payload) -> None:
+def test_fitness_markers_are_filled_mid_grey_circles_without_outline(payload) -> None:
     chart = build_peak_pair_direct_via_saddle_figure(payload, _settings(DIRECT_VIA_ID))
     layers = _direct_via_panels(chart)[2]["layer"]
     marks = [layer["mark"] for layer in layers if layer["mark"]["type"] == "point"]
     assert len(marks) == 1
+    table = FIGURES["figures"][DIRECT_VIA_ID]
     assert marks[0]["filled"] is True and marks[0]["shape"] == "circle"
-    assert marks[0]["opacity"] < 1.0  # filled and semi-transparent, not opaque
+    assert marks[0]["color"] == table["fitness_color"] == "#777777"
+    assert marks[0]["strokeWidth"] == 0
+    assert marks[0]["opacity"] == table["fitness_opacity"] == 0.4
     for panel in _direct_via_panels(chart)[:2]:
-        assert any(layer["mark"]["type"] == "circle" for layer in panel["layer"])
+        assert any(layer["mark"]["type"] == "square" for layer in panel["layer"])
 
 
 def test_no_peak_pair_axis_or_colour_bar_title_says_raw_fitness_units(payload) -> None:
@@ -632,52 +639,307 @@ def test_no_peak_pair_axis_or_colour_bar_title_says_raw_fitness_units(payload) -
         assert "raw fitness units" not in text
 
 
-def test_direct_via_hamming_cells_are_fixed_size_and_coloured_by_log_count(
-    payload,
-) -> None:
+def test_direct_via_hamming_cells_are_grey_squares_sized_by_count(payload) -> None:
     chart = build_peak_pair_direct_via_saddle_figure(payload, _settings(DIRECT_VIA_ID))
-    spec = chart.to_dict()
     table = FIGURES["figures"][DIRECT_VIA_ID]
+    scales = []
     for panel in _direct_via_panels(chart)[:2]:
-        circles = [
-            layer for layer in panel["layer"] if layer["mark"]["type"] == "circle"
+        squares = [
+            layer for layer in panel["layer"] if layer["mark"]["type"] == "square"
         ]
-        assert len(circles) == 1
-        assert circles[0]["mark"]["size"] == table["marker_size"]
-        assert "size" not in circles[0]["encoding"]
-        colour = circles[0]["encoding"]["color"]
-        assert colour["field"] == "pairs" and colour["type"] == "quantitative"
-        assert colour["scale"]["type"] == "log"
-        # Toy maximum cell count is 3; legend ticks are powers of ten up to it, so [1].
-        assert colour["scale"]["domain"] == [1, 3]
-        assert colour["legend"]["values"] == [1]
-        assert colour["legend"]["format"] == "d"
-    assert spec["resolve"]["scale"]["color"] == "shared"
-    fitness_circles = [
-        layer
-        for layer in _direct_via_panels(chart)[2]["layer"]
-        if layer["mark"]["type"] == "circle"
-    ]
-    assert fitness_circles == []
-    datasets = list(spec["datasets"].values())
+        assert len(squares) == 1
+        mark = squares[0]["mark"]
+        assert mark["color"] == table["square_color"]
+        assert mark["opacity"] == table["square_opacity"]
+        encoding = squares[0]["encoding"]
+        # One grey colour, no colour channel (so no colour bar); area carries the count.
+        assert "color" not in encoding and "fill" not in encoding
+        size = encoding["size"]
+        assert size["field"] == "pairs" and size["type"] == "quantitative"
+        assert size["scale"]["type"] == "linear" and size["scale"]["zero"] is True
+        # Toy maximum cell count is 3: area runs linearly from 0 pairs to 3 pairs.
+        assert size["scale"]["domain"] == [0, 3]
+        assert size["scale"]["range"] == table["square_size_range"]
+        assert size["scale"]["range"][0] == 0  # so area is proportional to the count
+        scales.append(size["scale"])
+    assert scales[0] == scales[1]  # one scale shared by the two Hamming panels
+    # The size legend stands in the first panel only; it names 1, 10 and 100, none above the maximum.
+    first, second = (
+        next(l for l in p["layer"] if l["mark"]["type"] == "square")["encoding"]["size"]
+        for p in _direct_via_panels(chart)[:2]
+    )
+    assert first["legend"]["values"] == [1] and first["legend"]["symbolType"] == "square"
+    assert second["legend"] is None
+    # Fitness points are not squares and nothing is coloured by count.
+    assert "pairs" not in json.dumps(_direct_via_panels(chart)[2])
+    text = json.dumps(chart.to_dict())
+    assert "Pairs in the cell" in text and "log" not in json.dumps(scales)
+    datasets = list(chart.to_dict()["datasets"].values())
     xs = sorted({row["direct"] for data in datasets for row in data if "pairs" in row})
     assert all(float(x).is_integer() for x in xs)
 
 
-def test_direct_via_legend_ticks_on_real_like_counts(payload) -> None:
+def test_size_legend_counts_are_one_ten_and_a_hundred_up_to_the_maximum() -> None:
+    assert legend_counts(1) == [1]
+    assert legend_counts(3) == [1]
+    assert legend_counts(10) == [1, 10]
+    assert legend_counts(30) == [1, 10]
+    assert legend_counts(450) == [1, 10, 100]
+
+
+def test_direct_via_legend_counts_on_real_like_counts(payload) -> None:
     pairs = pl.concat([payload["pairs"]] * 150)  # largest cell count becomes 450
     chart = build_peak_pair_direct_via_saddle_figure(
         {**payload, "pairs": pairs}, _settings(DIRECT_VIA_ID)
     )
-    for panel in _direct_via_panels(chart)[:2]:
-        circle = next(l for l in panel["layer"] if l["mark"]["type"] == "circle")
-        colour = circle["encoding"]["color"]
-        assert colour["scale"]["domain"] == [1, 450]
-        assert colour["legend"]["values"] == [1, 10, 100]
+    panel = _direct_via_panels(chart)[0]
+    size = next(l for l in panel["layer"] if l["mark"]["type"] == "square")["encoding"]["size"]
+    assert size["scale"]["domain"] == [0, 450]
+    assert size["legend"]["values"] == [1, 10, 100]
 
 
 def test_direct_via_config_values() -> None:
     table = FIGURES["figures"][DIRECT_VIA_ID]
-    for key in ("panel_size", "marker_size", "dash", "point_color", "diagonal_color"):
+    for key in (
+        "panel_size",
+        "square_size_range",
+        "square_color",
+        "square_opacity",
+        "fitness_color",
+        "fitness_opacity",
+        "dash",
+        "diagonal_color",
+    ):
         assert key in table
-    assert "jitter" not in table
+    for obsolete in ("jitter", "marker_size", "count_grey_low", "circle_stroke"):
+        assert obsolete not in table
+
+
+# -- the combined figure (Supplementary S15) -----------------------------------
+
+
+def _combined_settings(**overrides) -> dict:
+    return _settings(COMBINED_ID, **overrides)
+
+
+def test_combined_is_a_default_vanilla_figure_with_its_own_table() -> None:
+    spec = registry.get_spec(COMBINED_ID)
+    assert COMBINED_ID == "peak_pair_distances_combined"
+    assert spec.default is True
+    assert spec.inputs == frozenset({"peak_pair_distances"})
+    assert spec.variants == frozenset({"vanilla"})
+    assert spec.config_table == COMBINED_ID
+    assert not spec.multi
+    assert registry.renderer_file(spec) == "peak_pair_figures.py"
+    assert COMBINED_ID in FIGURES["figures"]
+    # the three figures it is built from stay opt-in
+    for figure_id in IDS:
+        assert registry.get_spec(figure_id).default is False
+
+
+def test_combined_is_supplementary_s15_in_the_manuscript_map() -> None:
+    entries = tomllib.loads(
+        (Path(build.ROOT) / "config/manuscript.toml").read_text("utf-8")
+    )["figure"]
+    (entry,) = [e for e in entries if e.get("number") == "S15"]
+    assert entry["section"] == "supplementary"
+    assert entry["desc"] == "peak_pair_distances"
+    assert entry["source"] == COMBINED_ID
+    assert registry.get_spec(entry["source"]).default
+
+
+def _rows(chart) -> list[list[dict]]:
+    return [row["hconcat"] for row in chart.to_dict()["vconcat"]]
+
+
+def test_combined_has_three_rows_of_three_panels(payload) -> None:
+    chart = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    assert [len(row) for row in _rows(chart)] == [3, 3, 3]
+
+
+def test_combined_rows_are_heat_maps_direct_via_and_histograms(payload) -> None:
+    chart = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    heat, direct_via, histograms = _rows(chart)
+    # Row 1: the three heat maps (Hamming, fitness, difference), titles as the matrices figure.
+    assert [panel["title"]["text"] for panel in heat] == [
+        "Hamming distance",
+        "Fitness distance",
+        "Difference",
+    ]
+    assert all(
+        panel.get("mark", {}).get("type") == "rect"
+        or any(layer["mark"]["type"] == "rect" for layer in panel.get("layer", []))
+        for panel in heat
+    )
+    # Row 2: nucleotide and amino-acid squares, then filled fitness circles.
+    assert [panel["title"]["text"] for panel in direct_via] == [
+        "Nucleotide Hamming distance",
+        "Amino-acid Hamming distance",
+        "Fitness",
+    ]
+    types = [{layer["mark"]["type"] for layer in panel["layer"]} for panel in direct_via]
+    assert types == [{"line", "square"}, {"line", "square"}, {"line", "point"}]
+    # Row 3: one bar histogram under each, no title.
+    assert all(panel["mark"]["type"] == "bar" for panel in histograms)
+    assert all("title" not in panel for panel in histograms)
+    # No Hamming-against-fitness rows any more.
+    assert "Spearman" not in json.dumps(chart.to_dict())
+
+
+def test_combined_row_one_is_the_matrices_figure_unchanged(payload) -> None:
+    combined = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    matrices = build_peak_pair_matrices_figure(payload, _settings(MATRICES_ID)).to_dict()
+    heat = _rows(combined)[0]
+    # Same layers and scales; only the left axis gets the combined figure's alignment extent.
+    for panel, original in zip(heat, matrices["hconcat"], strict=True):
+        assert _strip_axis_alignment(panel) == _strip_axis_alignment(original)
+    assert heat[0]["width"] == heat[0]["height"] == len(peak_order(payload["pairs"])) * 14
+
+
+def _strip_axis_alignment(node):
+    """``node`` with the alignment-only axis keys removed (``minExtent``, the blank title)."""
+    if isinstance(node, dict):
+        out = {}
+        for key, value in node.items():
+            if key == "minExtent":
+                continue
+            if key == "title" and value == "\u00a0":
+                continue
+            out[key] = _strip_axis_alignment(value)
+        # A y channel whose title was the blank one has none in the original (title=None).
+        return {k: v for k, v in out.items() if not (k == "title" and v is None)}
+    if isinstance(node, list):
+        return [_strip_axis_alignment(v) for v in node]
+    return node
+
+
+def test_combined_columns_line_up_with_the_heat_map_width(payload) -> None:
+    chart = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    heat, direct_via, histograms = _rows(chart)
+    cell = FIGURES["figures"][COMBINED_ID]["matrices"]["cell_size"]
+    width = len(peak_order(payload["pairs"])) * cell
+    assert [panel["width"] for panel in heat] == [width] * 3
+    assert [panel["width"] for panel in direct_via] == [width] * 3
+    assert [panel["width"] for panel in histograms] == [width] * 3
+    spec = chart.to_dict()
+    gaps = {row["spacing"] for row in _rows_specs(spec)}
+    assert gaps == {FIGURES["figures"][COMBINED_ID]["panel_gap"]}
+    # Every row's left axis has the same minimum extent, so plot areas start at one x.
+    extent = FIGURES["figures"][COMBINED_ID]["axis_min_extent"]
+    for row in (heat, direct_via, histograms):
+        for panel in row:
+            assert _left_axis_extents(panel) == {extent}, panel.get("title")
+
+
+def _rows_specs(spec) -> list[dict]:
+    return spec["vconcat"]
+
+
+def _left_axis_extents(panel: dict) -> set[int]:
+    found = set()
+    layers = panel.get("layer", [panel])
+    for layer in layers:
+        axis = layer.get("encoding", {}).get("y", {}).get("axis")
+        if isinstance(axis, dict) and "minExtent" in axis:
+            found.add(axis["minExtent"])
+    return found
+
+
+def test_combined_histograms_are_via_minus_direct_over_all_pairs(payload) -> None:
+    pairs = payload["pairs"]
+    chart = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    spec = chart.to_dict()
+    row = spec["vconcat"][2]["hconcat"]
+    data = [spec["datasets"][panel["data"]["name"]] for panel in row]
+    for rows, alphabet in zip(data[:2], ALPHABETS, strict=True):
+        excess = _hamming_columns(pairs, "via_minus_direct", alphabet)
+        expected = {v: excess.count(v) for v in set(excess)}
+        assert {r["difference"]: r["pairs"] for r in rows} == expected
+        assert sum(r["pairs"] for r in rows) == pairs.height
+        # Integer bars centred on their value, x starting at 0.
+        assert all(r["right"] > r["left"] for r in rows)
+    fitness = np.asarray(_fitness_column(pairs, "via_minus_direct"))
+    bins = FIGURES["figures"][COMBINED_ID]["direct_via_saddle"]["histogram_bins"]
+    counts, edges = np.histogram(fitness, bins=bins, range=(0.0, fitness.max()))
+    assert [r["pairs"] for r in data[2]] == counts.tolist()
+    assert [r["left"] for r in data[2]] == pytest.approx(edges[:-1].tolist())
+    assert sum(r["pairs"] for r in data[2]) == pairs.height
+    assert min(fitness) >= 0
+    # Titles, y = pairs, neutral grey, x from 0.
+    titles = [panel["encoding"]["x"]["title"] for panel in row]
+    assert titles == [
+        "Via saddle minus direct Hamming distance (nucleotides)",
+        "Via saddle minus direct Hamming distance (amino acids)",
+        "Via-saddle minus direct fitness distance",
+    ]
+    for panel in row:
+        assert panel["encoding"]["y"]["title"] == "Pairs"
+        assert panel["mark"]["color"] == "#9e9e9e"
+        assert panel["encoding"]["x"]["axis"]["values"][0] == 0
+    assert row[2]["encoding"]["x"]["scale"]["domain"][0] == 0
+
+
+def test_difference_histograms_bin_from_zero_and_keep_every_pair(payload) -> None:
+    frames = difference_histograms(payload["pairs"], 4)
+    assert frames["fitness"].height == 4
+    assert frames["fitness"]["left"][0] == 0.0
+    for frame in frames.values():
+        assert frame["pairs"].sum() == payload["pairs"].height
+
+
+def test_combined_opt_in_rows_two_matches_the_opt_in_direct_via_marks(payload) -> None:
+    combined = build_peak_pair_distances_combined_figure(
+        payload, _combined_settings()
+    ).to_dict()
+    direct_via = build_peak_pair_direct_via_saddle_figure(
+        payload, _settings(DIRECT_VIA_ID)
+    ).to_dict()
+    for panel, original in zip(
+        combined["vconcat"][1]["hconcat"], direct_via["hconcat"], strict=True
+    ):
+        # The same marks and encodings; the combined panels only differ in plot size
+        # and the left axis alignment extent.
+        for layer, other in zip(panel["layer"], original["layer"], strict=True):
+            assert layer["mark"] == other["mark"]
+            assert layer["encoding"]["x"] == other["encoding"]["x"]
+            assert layer["encoding"]["y"]["scale"] == other["encoding"]["y"]["scale"]
+            assert layer["encoding"].get("size") == other["encoding"].get("size")
+
+
+def test_the_two_untouched_opt_ins_render_as_before(payload) -> None:
+    # No alignment key is configured for them, so their axes carry no minExtent/blank title.
+    for figure_id, builder in (
+        (MATRICES_ID, build_peak_pair_matrices_figure),
+        (SCATTER_ID, build_peak_pair_hamming_fitness_scatter_figure),
+    ):
+        text = json.dumps(builder(payload, _settings(figure_id)).to_dict())
+        assert "minExtent" not in text and "\\u00a0" not in text
+        assert "axis_min_extent" not in FIGURES["figures"][figure_id]
+
+
+def test_combined_appearance_matches_the_opt_in_tables() -> None:
+    table = FIGURES["figures"][COMBINED_ID]
+    matrices = FIGURES["figures"][MATRICES_ID]
+    direct_via = FIGURES["figures"][DIRECT_VIA_ID]
+    for key, value in table["matrices"].items():
+        assert matrices[key] == value, key
+    for key, value in table["direct_via_saddle"].items():
+        if key.startswith("histogram_"):
+            continue
+        assert direct_via[key] == value, key
+    assert table["panel_gap"] == matrices["panel_gap"] == direct_via["panel_gap"]
+    assert "hamming_fitness" not in table
+
+
+def test_combined_heading_is_the_titled_twins_only(payload) -> None:
+    from dubanevics2026topological.figures._title_flag import without_headings
+
+    titled = build_peak_pair_distances_combined_figure(payload, _combined_settings())
+    assert titled.to_dict()["title"]["text"] == "Peak-pair distances"
+    plain, dropped = without_headings(titled)
+    assert dropped == 1
+    assert "title" not in plain.to_dict()
+    # panel titles (the diagonal statistics) are content and stay
+    assert "Pairs on the diagonal" in json.dumps(plain.to_dict())
+    # no panel letters on a supplementary figure
+    assert "panel_letter" not in json.dumps(titled.to_dict())

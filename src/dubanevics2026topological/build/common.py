@@ -28,6 +28,7 @@ LANDMARKS_FIGURE_ID = "full_tree_fitness_landmarks"
 PEAK_FIGURE_ID = "peak_uncertainty"
 MANIFOLD_FIGURE_ID = "graph_tree_persistence"
 BOOTSTRAP_BIOLOGY_FIGURE_ID = "candidate_tree_bootstrap_biology"
+BOOTSTRAP_BIOLOGY_LEFT_FIGURE_ID = "candidate_tree_bootstrap_biology_left_histogram"
 LEAF_FIGURE_IDS = frozenset((*LEAF_PERSISTENCE_IDS, *LEAF_SWARM_IDS))
 # The leaf figures of the BY band-simplified D10 trees (saved products only).
 BAND_LEAF_FIGURE_IDS = frozenset((*LEAF_PERSISTENCE_BAND_IDS, *LEAF_SWARM_BAND_IDS))
@@ -50,6 +51,7 @@ LABEL_COLLISION_FIGURE_IDS = frozenset(
 BOOTSTRAP_FIGURE_IDS = frozenset(
     {
         BOOTSTRAP_BIOLOGY_FIGURE_ID,
+        BOOTSTRAP_BIOLOGY_LEFT_FIGURE_ID,
         BOOTSTRAP_TREE_HISTOGRAM_FIGURE_ID,
         BOOTSTRAP_CODON_ENTROPY_FIGURE_ID,
         BOOTSTRAP_STABILITY_FIGURE_ID,
@@ -64,6 +66,7 @@ CANDIDATE_FIGURE_IDS = frozenset(
         "candidate_tree_histogram",
         "full_tree_fitness_landmarks",
         BOOTSTRAP_BIOLOGY_FIGURE_ID,
+        BOOTSTRAP_BIOLOGY_LEFT_FIGURE_ID,
         BOOTSTRAP_TREE_HISTOGRAM_FIGURE_ID,
         BOOTSTRAP_CODON_ENTROPY_FIGURE_ID,
         BOOTSTRAP_STABILITY_FIGURE_ID,
@@ -95,8 +98,8 @@ NON_CANDIDATE_FIGURE_IDS = frozenset(
         "full_tree_persistence",
         "full_tree_persistence_vertical_histogram",
         "full_join_tree",
-        "study_tree_persistence_metrics",
-        "study_tree_persistence_biology",
+        "published_tree_persistence_metrics",
+        "published_tree_persistence_biology",
         "published_leaf_persistence",
         "published_leaf_swarm",
         # Band-tree leaf figures: each title names its graph, BY and band; no Candidate footer.
@@ -137,7 +140,7 @@ WITH_BOOTSTRAP_FIGURE_IDS = BOOTSTRAP_FIGURE_IDS
 # Default figures that may be left out while a product they read is missing
 # (`[missing_product_exclusions]` in config/figures.toml).
 MISSING_PRODUCT_FIGURE_IDS = frozenset({"peak_uncertainty"})
-ENV_FONT_DIR = "FITNESSTREE_FONT_DIR"
+ENV_FONT_DIR = "DUBANEVICS2026TOPOLOGICAL_FONT_DIR"
 # Top-level keys of config/figures.toml that are not appearance settings shared
 # by the registered figures: the per-figure tables, the build controls, and the
 # exploratory tables that no registered figure reads (``exploratory`` for the

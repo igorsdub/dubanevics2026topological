@@ -48,7 +48,7 @@ script entry point that reaches this stage must sit behind an
 ``if __name__ == "__main__":`` guard (``python -m dubanevics2026topological.build``
 does).
 
-``$FITNESSTREE_N_JOBS`` (a positive integer) replaces the configured ``n_jobs``
+``$DUBANEVICS2026TOPOLOGICAL_N_JOBS`` (a positive integer) replaces the configured ``n_jobs``
 when set (``n_jobs_override``), so a cluster job sizes its workers to its
 allocation without editing ``config/analysis.toml``. Like ``n_jobs`` it schedules
 workers only: result settings, keys and fingerprints are unchanged, and
@@ -134,7 +134,7 @@ from .selected_leaf_simplification import (
 )
 
 SECTION = "bootstrap_smoothed_tree"
-ENV_N_JOBS = "FITNESSTREE_N_JOBS"
+ENV_N_JOBS = "DUBANEVICS2026TOPOLOGICAL_N_JOBS"
 STAGE = "bootstrap-smoothed-tree"
 LABEL = "Bootstrap smoothed tree"
 # The published checkpoint (ADR 0013): ``produce_or_load`` keeps the one verified
@@ -331,7 +331,7 @@ def n_jobs_override(
     *,
     context: Any | None = None,
 ) -> int | None:
-    """The worker count ``$FITNESSTREE_N_JOBS`` or RunContext asks for, else ``None``.
+    """The worker count ``$DUBANEVICS2026TOPOLOGICAL_N_JOBS`` or RunContext asks for, else ``None``.
 
     An unset or blank variable asks for nothing. Any other value must be a
     positive integer in plain ASCII digits, or ``ValueError`` names the variable.

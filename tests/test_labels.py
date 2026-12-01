@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from dubanevics2026topological.figures import labels
+from dubanevics2026topological import labels
 
 FIGURES_TOML = Path(__file__).resolve().parents[1] / "config" / "figures.toml"
 
@@ -22,17 +22,17 @@ def test_state_labels_cover_every_state() -> None:
     assert labels.STATE_LABELS == {
         "full": "Full",
         "published": "Papkou",
-        "published_by": "Papkou + FDR",
-        "published_by_band": "Papkou + FDR, bootstrapped",
+        "published_by": "Papkou-FDR",
+        "published_by_band": "Papkou-FDR, bootstrapped",
         "reflected": "Topographer",
-        "reflected_by": "Topographer + FDR",
-        "reflected_by_band": "Topographer + FDR, bootstrapped",
+        "reflected_by": "Topographer-FDR",
+        "reflected_by_band": "Topographer-FDR, bootstrapped",
     }
 
 
 def test_graph_and_threshold_labels() -> None:
     assert labels.graph_label("published") == "Papkou graph"
-    assert labels.graph_label("reflected_by") == "Topographer + FDR graph"
+    assert labels.graph_label("reflected_by") == "Topographer-FDR graph"
     assert labels.threshold_label("published") == "Papkou threshold"
     assert labels.threshold_label("reflected") == "Topographer threshold"
     with pytest.raises(KeyError):
@@ -69,9 +69,12 @@ def _values_of(node: object, key: str) -> list:
 
 
 def test_row_and_branch_labels_match_module(figures_config: dict) -> None:
-    assert _values_of(figures_config, "row_labels") == [
-        [labels.graph_label("published"), labels.graph_label("reflected")]
-    ]
+    # The peak-uncertainty headers and row labels come from this module, not from config.
+    assert _values_of(figures_config, "row_labels") == []
+    assert labels.graph_label("published") == "Papkou graph"
+    assert labels.graph_label("reflected") == "Topographer graph"
+    assert labels.fdr_row_label(None, None) == "No FDR"
+    assert labels.fdr_row_label("by", 0.05) == "FDR (BY, q = 0.05)"
     assert _values_of(figures_config, "ridge_labels") == [
         [labels.KEM_BRANCH, labels.TCL_BRANCH]
     ]
@@ -123,7 +126,9 @@ def test_summary_display_maps_identity_columns_to_state_labels_in_order() -> Non
         "reflected_by_band",
     )
     assert tuple(SUMMARY_DISPLAY) == SUMMARY_COLUMNS
+    # Tables and figures print the same strings, from the one labels module.
     assert tuple(SUMMARY_DISPLAY.values()) == tuple(labels.state_label(s) for s in order)
+    assert labels.state_label("reflected_by") == "Topographer-FDR"
 
 
 def test_scan_panel_headings_match_module() -> None:

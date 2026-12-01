@@ -63,7 +63,7 @@ def install_fake_figures(monkeypatch: pytest.MonkeyPatch, fake: Any) -> None:
             payload = registry.compose_payload(spec, inputs, settings)
             return fake.render(payload, spec.figure_id, settings, variant=variant)
 
-        specs.append(replace(spec, render=render))
+        specs.append(replace(spec, render=render, render_main=None))
     monkeypatch.setattr(build_module, "FIGURE_SPECS", tuple(specs))
 
 

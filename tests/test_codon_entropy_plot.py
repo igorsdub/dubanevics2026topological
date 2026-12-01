@@ -3,10 +3,17 @@ from __future__ import annotations
 from dataclasses import replace
 from types import SimpleNamespace
 
+import re
+
 import polars as pl
 import pytest
 import rustworkx as rx
-from _figure_labels import SENTINEL, with_labels
+from _figure_labels import (
+    SENTINEL,
+    panel_letter_marks_in,
+    panel_letters_in,
+    with_labels,
+)
 from topographer.plotting import make_tree_layout
 
 from dubanevics2026topological.figures._count_labels import (
@@ -256,7 +263,7 @@ def test_build_draws_the_tree_over_three_sweeps():
     assert sweep_row["spacing"] == 8
     assert "title" not in tree  # a tree-level title would widen the panel
     assert tree_row["title"]["text"] == (
-        "Topographer + FDR, bootstrapped · "
+        "Topographer-FDR, bootstrapped · "
         f"{SENTINEL['candidate_graph.functional_count']} functional / "
         f"{SENTINEL['candidate_graph.vertex_count']} total sequences"
     )
@@ -406,7 +413,9 @@ def test_the_figure_is_as_wide_as_the_tree_figure():
     figures = _config_figures()["figures"]
     own = figures["bootstrap_codon_entropy"]
     assert own["figure_width"] == own["tree_width"]
-    assert own["figure_width"] == figures["tree_comparison"]["tree"]["width"]
+    # The sweeps need the room: this figure is wider than the shared tree (420), which
+    # tree_comparison now uses.
+    assert own["figure_width"] == 520 and figures["tree_comparison"]["tree"] == {}
 
 
 def test_the_branch_colours_are_new_and_the_panels_are_tied_to_them(rendered):
@@ -699,7 +708,7 @@ def test_only_one_count_colour_bar_and_nothing_is_clipped(rendered):
         item
         for item in _walk_specs(rendered)
         if isinstance(item.get("mark"), dict)
-        and item["mark"].get("text") == "Branch vertex count"
+        and item["mark"].get("text") == "Sequences"
     ]
     assert len(bars) == 1
     marks = [
@@ -722,11 +731,12 @@ def test_only_one_count_colour_bar_and_nothing_is_clipped(rendered):
 
 def _key_texts(node):
     return [
-        item["mark"]["text"]
+        re.sub(r" \(\d+\)$", "", str(item["mark"]["text"]))
         for item in _walk_specs(node)
         if isinstance(item.get("mark"), dict)
         and item["mark"].get("type") == "text"
-        and item["mark"].get("text") in {"Wild type", "Stop codon containing peaks"}
+        and re.sub(r" \(\d+\)$", "", str(item["mark"].get("text")))
+        in {"Wild type", "Stop codon containing peaks", "≥1 stop"}
     ]
 
 
@@ -802,9 +812,128 @@ def test_the_untitled_twin_keeps_the_two_row_headings_and_the_note():
     assert len(result["vconcat"]) == 2
     # the Candidate and sweep row headings (with counts) are content and stay
     assert all("title" in row for row in result["vconcat"][:2])
-    assert result["vconcat"][0]["title"]["text"].startswith("Topographer + FDR, bootstrapped")
+    assert result["vconcat"][0]["title"]["text"].startswith("Topographer-FDR, bootstrapped")
     assert "title" not in result  # no footer: the variant footer states the threshold and q
-    assert chart.to_dict()["vconcat"][0]["title"]["text"].startswith("Topographer + FDR, bootstrapped")
+    assert chart.to_dict()["vconcat"][0]["title"]["text"].startswith("Topographer-FDR, bootstrapped")
+
+
+def _main_codon(**figure_overrides):
+    from dubanevics2026topological.figures.codon_entropy import (
+        build_bootstrap_codon_entropy_figure,
+    )
+
+    comparison, settings, *_ = _codon_payload()
+    settings["figures"]["figures"]["bootstrap_codon_entropy"].update(figure_overrides)
+    return build_bootstrap_codon_entropy_figure(
+        comparison, settings, headings=False
+    ).to_dict()
+
+
+def _sweep_layers(result):
+    """The three sweep panels of the main render's second row (layered charts)."""
+    return [
+        panel
+        for panel in result["vconcat"][1]["hconcat"]
+        if isinstance(panel, dict) and "layer" in panel
+        and any(
+            layer.get("mark") == "rule" or layer.get("mark", {}).get("type") == "rule"
+            for layer in panel["layer"]
+        )
+    ]
+
+
+def _text_layers(panel):
+    out = []
+    for layer in panel["layer"]:
+        mark = layer.get("mark", {})
+        if isinstance(mark, dict) and mark.get("type") == "text":
+            out.append(layer)
+    return out
+
+
+def test_the_main_render_has_no_row_titles_keeps_the_sweep_headings_and_has_letters():
+    result = _main_codon()
+    assert "title" not in result
+    assert all("title" not in row for row in result["vconcat"])
+    sweeps = _sweep_layers(result)
+    assert len(sweeps) == 3
+    headings = [
+        next(
+            layer["data"]["values"][0]["heading"]
+            for layer in _text_layers(panel)
+            if "heading" in layer["data"]["values"][0]
+        )
+        for panel in sweeps
+    ]
+    assert headings == ["KEM branch", "TCL branch", "All branches"]
+    # A on the tree, B, C, D on the three sweeps, in reading order.
+    assert panel_letters_in(result["vconcat"][0]) == ["A"]
+    assert panel_letters_in(result["vconcat"][1]) == ["B", "C", "D"]
+    assert "Codon entropy ·" not in str(result)
+    assert "total sequences" not in str(result)
+
+
+def test_the_main_render_letters_stand_left_of_their_headings_top_aligned_with_them():
+    figure = _config_figures()["figures"]["bootstrap_codon_entropy"]
+    result = _main_codon(
+        main_panel_gap=figure["main_panel_gap"],
+        sweep_heading_baseline=figure["sweep_heading_baseline"],
+        sweep_letter_gap=figure["sweep_letter_gap"],
+    )
+    sweeps = _sweep_layers(result)
+    from dubanevics2026topological.figures._panel_letters import CAP_HEIGHT_EM
+
+    headings, letters = [], []
+    for panel in sweeps:
+        for layer in _text_layers(panel):
+            value = layer["data"]["values"][0]
+            (headings if "heading" in value else letters).append(layer["mark"])
+    assert len(headings) == len(letters) == 3
+    for heading, letter in zip(headings, letters, strict=True):
+        # Each heading is left-aligned with the panel's plot area (and its coloured bar).
+        assert heading["align"] == "left" and heading.get("dx", 0) == 0
+        assert heading["fontSize"] == 15
+        # The letter's capital tops line up with the heading's: both on alphabetic baselines.
+        assert letter["baseline"] == heading["baseline"] == "alphabetic"
+        top_letter = letter["dy"] - CAP_HEIGHT_EM * letter["fontSize"]
+        top_heading = heading["dy"] - CAP_HEIGHT_EM * heading["fontSize"]
+        assert top_letter == pytest.approx(top_heading)
+        assert letter["fontSize"] == 27
+    # B, C and D alike end just left of their own headings.
+    for letter in letters:
+        assert letter["align"] == "right"
+        assert letter["dx"] == -figure["sweep_letter_gap"]
+    # The gutter between sweeps is wide enough for a 27 px bold letter plus the gap.
+    assert figure["main_panel_gap"] >= 0.75 * 27 + figure["sweep_letter_gap"]
+    # The sweeps are spaced by the wider gutter and narrow so the row keeps its width.
+    assert result["vconcat"][1]["spacing"] == figure["main_panel_gap"]
+    assert {panel["width"] for panel in sweeps} == {(520 - 2 * figure["main_panel_gap"]) // 3}
+
+
+def test_the_main_render_a_and_the_sweeps_pin_the_y_axis_title_for_the_letters():
+    result = _main_codon()
+    assert result["config"]["axisLeft"]["titleX"] == -64
+    letters = [
+        mark for _, mark in panel_letter_marks_in(result["vconcat"][0])
+    ]
+    assert letters[0]["fontSize"] == 27 and letters[0]["align"] == "left"
+
+
+def test_the_main_render_tree_key_reads_at_least_one_stop_codon_and_the_twin_does_not():
+    main = _main_codon()
+    twin = _render_codon()
+    assert sorted(_key_texts(main)) == ["Wild type", "≥1 stop"]
+    assert "Stop codon containing peaks" not in str(main)
+    assert "Stop codon containing peaks" in str(twin)
+
+
+def test_the_titled_twin_has_the_row_titles_and_no_letters():
+    comparison, settings, *_ = _codon_payload()
+    result = render_payload(
+        get_spec("bootstrap_codon_entropy"), comparison, settings, "annotated"
+    ).to_dict()
+    assert result["vconcat"][1]["title"]["text"].startswith("Codon entropy · KEM branch")
+    assert panel_letters_in(result) == []
 
 
 def test_the_figure_converts_to_png_through_vl_convert():

@@ -25,6 +25,11 @@ import numpy as np
 import polars as pl
 from scipy.stats import pearsonr, spearmanr
 
+from dubanevics2026topological.figures._branch_count_style import (
+    COUNT_LEGEND_TICKS,
+    COUNT_TICK_LABEL_EXPR,
+    count_ticks_for,
+)
 from dubanevics2026topological.figures._count_labels import (
     count_label_text,
     fixed_label_text,
@@ -43,7 +48,7 @@ from dubanevics2026topological.figures.palette import (
 
 FIGURE_ID = "papkou_agreement"
 # The file stem of the one output (the registry id stays ``papkou_agreement``).
-STEM = "papkou2023_fitness_and_se_barseqfit_agreement"
+STEM = "fitness_and_se_barseqfit_agreement"
 # fitness_wt stores Papkou's published m and m_se under these names.
 PUBLISHED_FITNESS = "s"
 PUBLISHED_SE = "se"
@@ -113,25 +118,27 @@ def _finite_pairs(frame: pl.DataFrame, x: str, y: str) -> pl.DataFrame:
     return frame.filter(pl.col(x).is_finite() & pl.col(y).is_finite())
 
 
-def _fmt_corr(value: float) -> str:
-    """Three decimals, or six when three would print ±1.000.
+def _corr_clause(symbol: str, value: float) -> str:
+    """One correlation as ``symbol = 0.88``, or ``symbol > 0.99`` near identity.
 
     Fitted ``s`` reproduces published fitness within ``identity_tolerance``
     (1e-6), and ``se_pooled`` tracks the published standard error, so both
-    correlations can round to 1.000 without either column being correlated
-    with itself. The extra digits keep that agreement readable.
+    correlations can round to ±1.00 without either column being correlated with
+    itself. Two decimals always; a value that is not exactly ±1 but would round
+    to ±1.00 prints as ``> 0.99`` (``< -0.99``), with no ``=``, so it does not
+    read as identity. An exact ±1 prints ``1.00`` / ``-1.00``.
     """
-    text = fixed_label_text(value, 3)
-    if text in {"1.000", "-1.000"}:
-        return fixed_label_text(value, 6)
-    return text
+    text = fixed_label_text(value, 2)
+    if abs(value) != 1.0 and text in {"1.00", "-1.00"}:
+        return f"{symbol} > 0.99" if value > 0 else f"{symbol} < -0.99"
+    return f"{symbol} = {text}"
 
 
 def _stats_line(stats: dict[str, float | int]) -> str:
     return (
-        f"Pearson r = {_fmt_corr(float(stats['pearson']))}, "
-        f"Spearman ρ = {_fmt_corr(float(stats['spearman']))}, "
-        f"n = {count_label_text(stats['n'])} genotypes"
+        f"{_corr_clause('Pearson r', float(stats['pearson']))}, "
+        f"{_corr_clause('Spearman ρ', float(stats['spearman']))}, "
+        f"n = {count_label_text(stats['n'])} sequences"
     )
 
 
@@ -144,15 +151,21 @@ def _bins_for(
     height: int,
     hexbin_min: int,
     hexbin_bins: int,
+    x_domain: tuple[float, float] | None = None,
+    y_domain: tuple[float, float] | None = None,
 ) -> tuple[pl.DataFrame, float] | None:
-    """Hexagon bins and radius of a panel, or ``None`` for a scatter panel."""
+    """Hexagon bins and radius of a panel, or ``None`` for a scatter panel.
+
+    The hexagon grid is laid on the axis domain: the panel's own data extent, or
+    ``x_domain``/``y_domain`` when panels share an axis range.
+    """
     if frame.height < hexbin_min:
         return None
     return hexbin_counts(
         frame[x].to_numpy(),
         frame[y].to_numpy(),
-        x_domain=data_domain(frame[x].to_numpy()),
-        y_domain=data_domain(frame[y].to_numpy()),
+        x_domain=x_domain or data_domain(frame[x].to_numpy()),
+        y_domain=y_domain or data_domain(frame[y].to_numpy()),
         width=width,
         height=height,
         bins_across=hexbin_bins,
@@ -160,7 +173,7 @@ def _bins_for(
 
 
 def count_range(
-    panels: list[tuple[pl.DataFrame, str, str]],
+    panels: list[tuple[Any, ...]],
     *,
     width: int,
     height: int,
@@ -173,11 +186,13 @@ def count_range(
     ``None`` when no panel is binned.
     """
     counts: list[np.ndarray] = []
-    for frame, x, y in panels:
+    for frame, x, y, *domains in panels:
         found = _bins_for(
             frame,
             x=x,
             y=y,
+            x_domain=domains[0] if domains else None,
+            y_domain=domains[1] if len(domains) > 1 else None,
             width=width,
             height=height,
             hexbin_min=hexbin_min,
@@ -202,12 +217,13 @@ def _log_ticks(high: float) -> list[int]:
 WT_LEGEND_X = 118
 WT_LEGEND_Y = 88
 WT_LEGEND_FONT = 15
-# Length in pixels of the logarithmic colour bar.
-LOG_BAR_LENGTH = 140
-# Tick values of the bar (those not above the busiest hexagon are drawn) and their
-# label expression: thousands read as 1K and 10K.
-LOG_TICKS = (1, 10, 100, 1000, 10000)
-LOG_TICK_LABEL_EXPR = "datum.value >= 1000 ? datum.value / 1000 + 'K' : datum.value"
+# Tick values of the bar (thinned by ``count_ticks_for`` to those that fit, none above
+# the busiest hexagon) and their label expression: thousands read as 1K and 10K. They
+# are the tree bars' set, rule and format (figures/_branch_count_style.py); the bar's length is the shared
+# ``[rendering] legend_length``.
+LOG_TICKS = COUNT_LEGEND_TICKS
+LOG_TICK_LABEL_EXPR = COUNT_TICK_LABEL_EXPR
+DEFAULT_LOG_BAR_LENGTH = 88
 
 
 def density_panel(
@@ -233,6 +249,11 @@ def density_panel(
     wild_type_marker: Any = None,
     show_wild_type_legend: bool = False,
     log_color: bool = False,
+    bar_length: int = DEFAULT_LOG_BAR_LENGTH,
+    bar_title: str = "Sequences",
+    bar_font: float = 15,
+    x_domain: tuple[float, float] | None = None,
+    y_domain: tuple[float, float] | None = None,
 ) -> alt.Chart:
     """One genotype panel: a fine hexbin density past ``hexbin_min`` rows, a scatter below.
 
@@ -255,11 +276,24 @@ def density_panel(
         ys_domain = np.append(ys, wild_type[1])
     else:
         xs_domain, ys_domain = xs, ys
-    x_low, x_high = data_domain(xs_domain)
-    y_low, y_high = data_domain(ys_domain)
+    # ``x_domain``/``y_domain`` override the data extent (panels that share an axis).
+    x_low, x_high = x_domain if x_domain is not None else data_domain(xs_domain)
+    y_low, y_high = y_domain if y_domain is not None else data_domain(ys_domain)
     x_scale = alt.Scale(domain=[x_low, x_high], nice=False)
     y_scale = alt.Scale(domain=[y_low, y_high], nice=False)
     layers: list[alt.Chart] = []
+    # The dashed identity line is the bottom layer: hexagons and points draw over it.
+    if identity_line:
+        low = min(x_low, y_low)
+        high = max(x_high, y_high)
+        layers.append(
+            alt.Chart(pl.DataFrame({x: [low, high], y: [low, high]}))
+            .mark_line(color=DIAGONAL_GREY, strokeWidth=1, strokeDash=[6, 4], clip=True)
+            .encode(
+                x=alt.X(f"{x}:Q", scale=x_scale, title=x_title),
+                y=alt.Y(f"{y}:Q", scale=y_scale, title=y_title),
+            )
+        )
     found = _bins_for(
         frame,
         x=x,
@@ -268,6 +302,8 @@ def density_panel(
         height=height,
         hexbin_min=hexbin_min,
         hexbin_bins=hexbin_bins,
+        x_domain=x_domain,
+        y_domain=y_domain,
     )
     if found is not None:
         bins, radius = found
@@ -286,14 +322,18 @@ def density_panel(
         legend_kwargs: dict[str, Any] = {}
         if log_color:
             legend_kwargs = {
-                "values": [tick for tick in LOG_TICKS if cmin <= tick <= cmax],
+                "values": [
+                    tick
+                    for tick in count_ticks_for(cmax, bar_length, bar_font)
+                    if cmin <= tick
+                ],
                 "labelExpr": LOG_TICK_LABEL_EXPR,
-                "gradientLength": LOG_BAR_LENGTH,
+                "gradientLength": int(bar_length),
                 "labelOverlap": False,
             }
         color_encoding = alt.Color(
             "n_genotypes:Q",
-            title="Genotypes",
+            title=bar_title,
             scale=alt.Scale(
                 type="log" if log_color else "linear",
                 domain=[cmin, cmax],
@@ -336,17 +376,6 @@ def density_panel(
         layers.append(
             alt.Chart(frame)
             .mark_circle(size=point_size, color=color, opacity=0.85)
-            .encode(
-                x=alt.X(f"{x}:Q", scale=x_scale, title=x_title),
-                y=alt.Y(f"{y}:Q", scale=y_scale, title=y_title),
-            )
-        )
-    if identity_line:
-        low = min(x_low, y_low)
-        high = max(x_high, y_high)
-        layers.append(
-            alt.Chart(pl.DataFrame({x: [low, high], y: [low, high]}))
-            .mark_line(color=DIAGONAL_GREY, strokeWidth=1, strokeDash=[6, 4], clip=True)
             .encode(
                 x=alt.X(f"{x}:Q", scale=x_scale, title=x_title),
                 y=alt.Y(f"{y}:Q", scale=y_scale, title=y_title),
@@ -433,7 +462,9 @@ def apply_density_style(
             domain=False,
             ticks=True,
         )
-        .configure_legend(labelFontSize=font_size, titleFontSize=font_size)
+        .configure_legend(
+            labelFontSize=font_size, titleFontSize=font_size, titleFontWeight="bold"
+        )
         .configure_title(
             fontSize=int(appearance.get("heading_font_size", 18)),
             subtitleFontSize=int(appearance.get("subtitle_font_size", 14)),
@@ -548,10 +579,29 @@ def build_papkou_agreement_figure(
             "identity": True,
         },
     ]
+    # The two top-row panels share their axis ranges: the union of their data extents
+    # (the BarSeqFit panel's includes the wild type). The bottom row keeps its own.
+    top_domains: dict[str, tuple[float, float]] = {}
+    for axis, key in (("x", "x"), ("y", "y")):
+        extents = []
+        for index, item in enumerate(specs[:2]):
+            values = item["frame"][item[key]].to_numpy()
+            if index == 1 and wt_ours is not None:
+                values = np.append(values, wt_ours[0 if axis == "x" else 1])
+            extents.append(data_domain(values))
+        top_domains[axis] = (
+            min(low for low, _ in extents),
+            max(high for _, high in extents),
+        )
     # One colour scale for every panel: genotypes per hexagon over all four, on a
     # logarithmic scale from one genotype to the busiest hexagon.
     found = count_range(
-        [(item["frame"], item["x"], item["y"]) for item in specs],
+        [
+            (item["frame"], item["x"], item["y"], *(
+                (top_domains["x"], top_domains["y"]) if index < 2 else ()
+            ))
+            for index, item in enumerate(specs)
+        ],
         width=size,
         height=size,
         hexbin_min=hexbin_min,
@@ -576,9 +626,9 @@ def build_papkou_agreement_figure(
                 frame[item["x"]].to_numpy(), frame[item["y"]].to_numpy()
             )
             subtitle = [
-                f"Pearson r = {_fmt_corr(float(stats['pearson']))}, "
-                f"Spearman ρ = {_fmt_corr(float(stats['spearman']))}",
-                f"n = {count_label_text(stats['n'])} genotypes",
+                f"{_corr_clause('Pearson r', float(stats['pearson']))}, "
+                f"{_corr_clause('Spearman ρ', float(stats['spearman']))}",
+                f"n = {count_label_text(stats['n'])} sequences",
             ]
             stats_lines.append(f"{item['panel_title']}: {_stats_line(stats)}")
         else:
@@ -587,7 +637,7 @@ def build_papkou_agreement_figure(
             count = frame.height
             if index == 1 and wt_ours is not None and not wt_in_matched:
                 count += 1
-            subtitle = [f"n = {count_label_text(count)} genotypes"]
+            subtitle = [f"n = {count_label_text(count)} sequences"]
         panels.append(
             density_panel(
                 frame,
@@ -611,6 +661,11 @@ def build_papkou_agreement_figure(
                 wild_type_marker=wt_marker,
                 show_wild_type_legend=(index == 1 and wt_ours is not None),
                 log_color=True,
+                bar_length=int(appearance.get("legend_length", DEFAULT_LOG_BAR_LENGTH)),
+                bar_title=str(appearance.get("branch_count_title", "Sequences")),
+                bar_font=float(appearance.get("font_size", 15)),
+                x_domain=top_domains["x"] if index < 2 else None,
+                y_domain=top_domains["y"] if index < 2 else None,
             )
         )
     gap = int(appearance.get("panel_gap", 30))

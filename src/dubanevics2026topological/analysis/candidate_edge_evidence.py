@@ -150,15 +150,6 @@ def _fingerprint(
         key: dataset_input_path(scientific["dataset"][key], context, root=ROOT)
         for key in ("fitness_wt", "fitness_diff")
     }
-    paths = [
-        Path(__file__),
-        Path(__file__).with_name("edge_evidence.py"),
-        Path(__file__).resolve().parents[1] / "landscape" / "selection.py",
-        Path(__file__).resolve().parents[1] / "threshold" / "functional_threshold.py",
-        Path(__file__).resolve().parents[1] / "landscape" / "selected_landscape.py",
-        Path(__file__).resolve().parents[1] / "landscape" / "full_population.py",
-        ROOT / "uv.lock",
-    ]
     return {
         "correction": scientific.get(
             "candidate_edge_evidence",
@@ -179,7 +170,6 @@ def _fingerprint(
                 dataset_input_key(scientific["dataset"][key], path): _hash(path)
                 for key, path in dataset.items()
             },
-            **{str(path.relative_to(ROOT)): _hash(path) for path in paths},
         },
     }
 

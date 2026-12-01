@@ -14,9 +14,9 @@ Directory layout, one directory per scientific fingerprint::
         flat-000000-000250.npz
         ...
 
-``<base>`` is ``$FITNESSTREE_BOOTSTRAP_CHUNK_DIR`` when set, else
-``$XDG_DATA_HOME/fitnesstree/bootstrap`` when that is set, else
-``~/.local/share/fitnesstree/bootstrap``. The first 8 hex of the directory name
+``<base>`` is ``$DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR`` when set, else
+``$XDG_DATA_HOME/dubanevics2026topological/bootstrap`` when that is set, else
+``~/.local/share/dubanevics2026topological/bootstrap``. The first 8 hex of the directory name
 are the suffix ``checkpoint_identity`` gives a run that has to share its name with
 another one, so both name the same run. Chunks are never deleted automatically;
 ``fresh=True`` moves the whole directory aside to ``<dir>.replaced-<uuid>``.
@@ -48,7 +48,7 @@ and the process exits with code 124 (the exit code of ``timeout``), so a schedul
 can resubmit it. If a pool worker dies (``BrokenProcessPool``) while a stop is
 pending, that is a stop too: the saved chunks are kept and the exit code is 124.
 
-``FITNESSTREE_BOOTSTRAP_NO_DRAW`` is a guard for runs that must not draw (an
+``DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW`` is a guard for runs that must not draw (an
 acceptance check on a laptop, a trial of a new layout against the tracked 10,000-draw
 run). Set to ``1`` (any value but empty, ``0``, ``false``, ``no`` or ``off``), it
 makes ``ChunkedBootstrap`` raise ``DrawRefused`` immediately before every call of
@@ -89,10 +89,10 @@ from ..analysis import package_source_hashes
 from . import checkpoint_identity
 from .bootstrap_aggregation import BootstrapDistances, CoreFreeLeafCooccurrence
 
-ENV_CHUNK_DIR = "FITNESSTREE_BOOTSTRAP_CHUNK_DIR"
-ENV_NO_DRAW = "FITNESSTREE_BOOTSTRAP_NO_DRAW"
+ENV_CHUNK_DIR = "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR"
+ENV_NO_DRAW = "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW"
 ENV_XDG_DATA = "XDG_DATA_HOME"
-DEFAULT_CHUNK_BASE = Path("~/.local/share/fitnesstree/bootstrap")
+DEFAULT_CHUNK_BASE = Path("~/.local/share/dubanevics2026topological/bootstrap")
 MANIFEST_NAME = "manifest.json"
 LOCK_NAME = ".lock"
 MANIFEST_FORMAT = 3
@@ -115,11 +115,11 @@ class BootstrapStopped(SystemExit):
 
 
 class DrawRefused(RuntimeError):
-    """Raised instead of a draw while ``FITNESSTREE_BOOTSTRAP_NO_DRAW`` is set."""
+    """Raised instead of a draw while ``DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW`` is set."""
 
 
 def no_draw_requested(*, context: Any | None = None) -> bool:
-    """Whether drawing is forbidden by RunContext or FITNESSTREE_BOOTSTRAP_NO_DRAW.
+    """Whether drawing is forbidden by RunContext or DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW.
 
     A guard fails closed: any value is read as "do not draw" except the explicit
     off values (empty, ``0``, ``false``, ``no``, ``off``, in any case).
@@ -141,7 +141,7 @@ def chunk_base(*, context: Any | None = None) -> Path:
         return Path(override).expanduser()
     xdg = os.environ.get(ENV_XDG_DATA)
     if xdg:
-        return Path(xdg).expanduser() / "fitnesstree" / "bootstrap"
+        return Path(xdg).expanduser() / "dubanevics2026topological" / "bootstrap"
     return DEFAULT_CHUNK_BASE.expanduser()
 
 

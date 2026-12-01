@@ -5,9 +5,9 @@ tree named by ``[branch_decomposition] tree`` in ``config/analysis.toml`` (the
 band-simplified tree by default, step 2 of ADR 0008) and lists every edge of it
 as one branch. It is a produce-or-load stage (ADR 0013): the checkpoint is keyed
 on the stage's scientific setting, the bootstrap checkpoint's fingerprint and
-artefact hashes, and the code that builds the tree and the decomposition
-(Topographer's installed sources included), and it is reused whenever those
-match.
+artefact hashes (through ``provenance.bootstrap_identity``, which drops the
+volatile code and install entries of the stored fingerprint), and it is reused
+whenever those match. No code digest is part of the key.
 
 Decision: a branch is one edge
 ------------------------------
@@ -103,7 +103,6 @@ from typing import Any
 
 import polars as pl
 import rustworkx as rx
-import topographer
 from dubanevics2026topological.papkou2023 import Papkou2023Workflow
 from topographer.topology import build_tree_metrics
 
@@ -112,7 +111,7 @@ from ..landscape.selection import (
     candidate_selection_source,
     prepare_candidate_landscape,
 )
-from ..provenance import upstream_identity
+from ..provenance import bootstrap_identity
 from ..simplification.bootstrap_smoothed_tree import (
     build_band_simplified_view,
     check_hills_match_tree,
@@ -129,7 +128,7 @@ from ..threshold.functional_threshold import (
     configured_declaration,
     declaration_identity,
 )
-from . import OUTPUT, ROOT, load_settings, package_source_hashes
+from . import OUTPUT, ROOT, load_settings
 from .produce_or_load import (
     Checkpoint,
     Stage,
@@ -685,17 +684,13 @@ def _stage(
         STAGE_NAME,
         settings={
             SECTION: dict(section),
-            "bootstrap_checkpoint": upstream_identity(bootstrap.provenance),
+            "bootstrap_checkpoint": bootstrap_identity(bootstrap.provenance),
             # The Candidate tree is selected at the computed threshold: the rule and
             # the digits. The rounded value is not keyed: it reads data/raw, which a
-            # HPC-fetched checkout lacks; threshold implementation is hashed below.
+            # HPC-fetched checkout lacks. Code digests are a label, never part of the key.
             DECLARATION_KEY: declaration_identity(configured_declaration(settings)),
             # A re-run classification changes the Functional vertex set.
             "candidate_selection_source": candidate_selection_source(settings),
-            # The effective Topographer sources (the split-tree rebuild and the
-            # orders), so an editable install invalidates too; uv.lock alone does
-            # not change under `uv run --with-editable`.
-            "topographer_sources": package_source_hashes(topographer),
         },
         code=(
             Path(__file__).resolve(),
@@ -705,7 +700,7 @@ def _stage(
             simplification_dir / "checkpoint_identity.py",
             simplification_dir / "identities.py",
             # build_candidate_inputs repeats the recipe of this file's
-            # build_candidate_network, so an edit to either invalidates.
+            # build_candidate_network; both are listed in the provenance label.
             landscape_dir / "selection.py",
             analysis_dir.parent / "threshold" / "functional_threshold.py",
             analysis_dir / "candidate_tree_contrast.py",
@@ -776,7 +771,7 @@ def load_cached_branch_decomposition(
 
     The branch checkpoint is read by ``load_checkpoint``, which only reads: it
     rejects a checkpoint left mid-publication (``RuntimeError``), refuses one that
-    does not match the configured settings, the bootstrap checkpoint and the code
+    does not match the configured settings and the bootstrap checkpoint
     (``FileNotFoundError``, so a stale one is never shown), verifies the artefact
     hashes, reads the tables under the lock, and moves and removes nothing of the
     branch checkpoint. The reader as a whole is not side-effect free: to learn the

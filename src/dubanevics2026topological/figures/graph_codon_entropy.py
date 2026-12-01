@@ -1,4 +1,4 @@
-"""Supplementary S14: positional codon entropy of the Full and Papkou graphs.
+"""Supplementary S4: positional codon entropy of the Full and Papkou graphs.
 
 Two heatmaps, and no tree. Each cell is the Shannon entropy in bits of the amino
 acid at one codon position, over that graph's sequences at or above the cell's
@@ -17,7 +17,7 @@ import polars as pl
 from ..analysis.graph_codon_entropy import POPULATION_NAMES, GraphCodonEntropy
 from ._count_labels import count_label_text
 from .ridge_entropy_view import _panel
-from .labels import graph_label
+from ..labels import graph_label
 from .tree_persistence_view import STYLES
 
 HEADINGS = {"full": graph_label("full"), "published": graph_label("published")}

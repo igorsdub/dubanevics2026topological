@@ -1,8 +1,11 @@
 """``just fetch-data``: download our own Zenodo record and unpack it into the repository.
 
-The record id is ``[ours] zenodo_record`` in config/data.toml (empty until the DOI is
-minted). Each file's md5 comes from the record API. Archives are unpacked, other files
-copied, to the destination chosen by the first matching ``[[ours.destinations]]`` glob.
+The record id is ``[ours] zenodo_record`` in config/data.toml (the numeric record of
+the results, version 1.0.3). The record holds the results zip only, no separate README: a
+record-level ``README.md`` would be routed onto ``data/processed/README.md`` and break the
+manifest check (the README reaches readers inside the zip). Each file's md5 comes from the
+record API. Archives are unpacked, other files copied, to the destination chosen by the first
+matching ``[[ours.destinations]]`` glob.
 """
 
 from __future__ import annotations
@@ -48,7 +51,7 @@ def fetch_data(
     if not record:
         raise SystemExit(
             "No Zenodo record to fetch: [ours] zenodo_record in config/data.toml is empty "
-            "(the DOI is not minted yet). Set it to the record id and rerun."
+            "(set it to the numeric Zenodo record id) and rerun."
         )
     cache = cache_dir or repo_root / "data" / "interim" / "zenodo-downloads" / record
     destinations = config["ours"]["destinations"]

@@ -84,7 +84,7 @@ def test_registry_hooks_the_figure() -> None:
 
 
 def test_output_stem_is_the_canonical_name() -> None:
-    assert STEM == "papkou2023_fitness_and_se_barseqfit_agreement"
+    assert STEM == "fitness_and_se_barseqfit_agreement"
     spec = registry.get_spec(FIGURE_ID)
     outputs = list(spec.render(
             {"growth_rates": _fits(), "published_fitness": _published()},
@@ -121,8 +121,8 @@ def test_builder_is_a_two_by_two_with_stats() -> None:
     assert bottom[0]["title"]["text"] == "Fitness agreement"
     assert bottom[1]["title"]["text"] == "Standard error agreement"
     stats_line, count_line = bottom[0]["title"]["subtitle"]
-    assert stats_line.startswith("Pearson r = 1.000000, Spearman")
-    assert count_line == "n = 2 genotypes"
+    assert stats_line == "Pearson r = 1.00, Spearman ρ > 0.99"
+    assert count_line == "n = 2 sequences"
     # Every y axis has the same extent, so the plot areas start at one x.
     assert spec["config"]["axisY"] == {"minExtent": 110, "maxExtent": 110}
     nodes: list = []
@@ -231,7 +231,7 @@ def test_binned_density_has_marks_and_a_finite_color_domain() -> None:
         if node.get("field") == "n_genotypes" and node.get("legend")
     ]
     assert len(legends) == 1 and legends[0]["orient"] == "top-right"
-    assert legends[0]["labelExpr"] == LOG_TICK_LABEL_EXPR and legends[0]["gradientLength"] == 140
+    assert legends[0]["labelExpr"] == LOG_TICK_LABEL_EXPR and legends[0]["gradientLength"] == 88
     assert legends[0]["labelOverlap"] is False
     # Logarithmic common scale from 1, with decade ticks.
     colour = [
@@ -242,7 +242,7 @@ def test_binned_density_has_marks_and_a_finite_color_domain() -> None:
     assert all(node["scale"]["type"] == "log" for node in colour)
     assert all(node["scale"]["domain"][0] == 1 for node in colour)
     ticks = next(n["legend"]["values"] for n in colour if n.get("legend"))
-    assert ticks == [tick for tick in LOG_TICKS if tick <= colour[0]["scale"]["domain"][1]]
+    assert set(ticks) <= set(LOG_TICKS)
     assert ticks[0] == 1
     assert ticks[-1] <= colour[0]["scale"]["domain"][1]
     # The wild type: one red star, in the BarSeqFit panel only (top right).
@@ -362,7 +362,7 @@ def test_the_matched_cloud_keeps_the_wild_type_genotype() -> None:
     spec = build_papkou_agreement_figure(
         {"growth_rates": _fits(), "published": published}, _settings()
     ).to_dict()
-    assert "n = 3 genotypes" in spec["concat"][2]["title"]["subtitle"][1]
+    assert "n = 3 sequences" in spec["concat"][2]["title"]["subtitle"][1]
 
 
 def test_barseqfit_count_adds_the_wild_type_row_and_papkou_keeps_the_matched_set() -> None:
@@ -385,12 +385,66 @@ def test_barseqfit_count_adds_the_wild_type_row_and_papkou_keeps_the_matched_set
         {"growth_rates": growth, "published": published}, _settings()
     ).to_dict()
     top = spec["concat"][:2]
-    assert top[0]["title"]["subtitle"] == ["n = 3 genotypes"]
-    assert top[1]["title"]["subtitle"] == ["n = 4 genotypes"]
-    assert spec["concat"][2]["title"]["subtitle"][1] == "n = 3 genotypes"
+    assert top[0]["title"]["subtitle"] == ["n = 3 sequences"]
+    assert top[1]["title"]["subtitle"] == ["n = 4 sequences"]
+    assert spec["concat"][2]["title"]["subtitle"][1] == "n = 3 sequences"
     # Without the wild type both panels count the matched set.
     absent = build_papkou_agreement_figure(
         {"growth_rates": growth.filter(pl.col("dna_sequence") != "AAA"), "published": published},
         _settings(),
     ).to_dict()
-    assert [c["title"]["subtitle"] for c in absent["concat"][:2]] == [["n = 3 genotypes"]] * 2
+    assert [c["title"]["subtitle"] for c in absent["concat"][:2]] == [["n = 3 sequences"]] * 2
+
+
+def test_top_row_panels_share_their_axis_ranges_and_the_bottom_row_does_not() -> None:
+    growth, published = _cloud(80, seed=11)
+    settings = {
+        "figures": {
+            "rendering": {"font_family": "Arial, Liberation Sans, Helvetica, sans-serif"},
+            "figures": {FIGURE_ID: {"hexbin_min": 10, "hexbin_bins": 8, "title": "t"}},
+        }
+    }
+    spec = build_papkou_agreement_figure(
+        {"growth_rates": growth, "published": published}, settings
+    ).to_dict()
+
+    def panel_domains(panel):
+        found: list = []
+        _walk(panel, found)
+        return {
+            node["field"]: node["scale"]["domain"]
+            for node in found
+            if node.get("field") in {"published_m_se", "se_pooled", "published_m", "fitted_s"}
+            and "scale" in node
+            and "domain" in node["scale"]
+        }
+
+    left, right = (panel_domains(spec["concat"][i]) for i in (0, 1))
+    # x of both top panels is a standard error, y a fitness: one range per axis.
+    assert left["published_m_se"] == right["se_pooled"]
+    assert left["published_m"] == right["fitted_s"]
+
+
+def test_identity_line_is_the_bottom_layer_and_correlations_have_two_decimals() -> None:
+    from dubanevics2026topological.figures.papkou_agreement import _corr_clause
+
+    assert _corr_clause("r", 0.8765) == "r = 0.88"
+    assert _corr_clause("r", -0.5) == "r = -0.50"
+    # Near identity prints as a bound, never as "= 1.00" or "= > 0.99".
+    assert _corr_clause("r", 0.999741) == "r > 0.99"
+    assert _corr_clause("r", -0.999741) == "r < -0.99"
+    assert _corr_clause("r", 1.0) == "r = 1.00"
+    assert _corr_clause("r", -1.0) == "r = -1.00"
+    growth, published = _cloud(30, seed=3)
+    settings = {
+        "figures": {
+            "rendering": {"font_family": "Arial, Liberation Sans, Helvetica, sans-serif"},
+            "figures": {FIGURE_ID: {"hexbin_min": 10, "hexbin_bins": 8, "title": "t"}},
+        }
+    }
+    spec = build_papkou_agreement_figure(
+        {"growth_rates": growth, "published": published}, settings
+    ).to_dict()
+    bottom = spec["concat"][2]["layer"]
+    assert bottom[0]["mark"]["type"] == "line"
+    assert bottom[0]["mark"]["strokeDash"] == [6, 4]

@@ -130,7 +130,7 @@ def test_table_round_trip_and_stale_tables_are_refused(tmp_path, monkeypatch) ->
             "bootstrap_smoothed_tree": {"band_quantile": 0.5},
         }
     }
-    path, survival_path = tmp_path / "scan.parquet", tmp_path / "survival.parquet"
+    path, survival_path = tmp_path / "peaks_by_band_quantile.parquet", tmp_path / "peaks_by_threshold.parquet"
     monkeypatch.setattr(
         scan_module, "load_cached_bootstrap_smoothed_tree", lambda given, **_: result
     )
@@ -199,7 +199,7 @@ def test_the_scan_record_is_written_last_and_matches_the_tables(
         "_write_json_atomic",
         lambda value, path: (order.append(path.name), real_json(value, path))[1],
     )
-    path, survival_path = tmp_path / "scan.parquet", tmp_path / "survival.parquet"
+    path, survival_path = tmp_path / "peaks_by_band_quantile.parquet", tmp_path / "peaks_by_threshold.parquet"
     (tmp_path / "provenance.json").write_text("stale record of an earlier run")
     seen: list[bool] = []
     real_scan = scan_module.write_scan
@@ -215,13 +215,13 @@ def test_the_scan_record_is_written_last_and_matches_the_tables(
         settings, path=path, survival_path=survival_path
     )
     assert seen == [False]  # the stale record is gone before the tables change
-    assert order[:3] == ["survival.parquet", "scan.parquet", "provenance.json"]
+    assert order[:3] == ["peaks_by_threshold.parquet", "peaks_by_band_quantile.parquet", "provenance.json"]
     record = json.loads((tmp_path / "provenance.json").read_text())
     scientific = checkpoint_identity.scientific_fingerprint({"config": RESULT_SETTINGS})
     assert record["config"] == scan_module.scan_config(
         RESULT_SETTINGS, 0.1, scientific
     )
     assert record["artifacts"] == {
-        "scan.parquet": checkpoint_identity.sha256_of(path),
-        "survival.parquet": checkpoint_identity.sha256_of(survival_path),
+        "peaks_by_band_quantile.parquet": checkpoint_identity.sha256_of(path),
+        "peaks_by_threshold.parquet": checkpoint_identity.sha256_of(survival_path),
     }

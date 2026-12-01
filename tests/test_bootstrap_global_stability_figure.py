@@ -434,9 +434,20 @@ def test_stability_marks_the_radius_with_a_rule_on_the_histogram(monkeypatch):
     assert [layer["mark"]["type"] for layer in histogram["layer"]] == [
         "rect",
         "rule",
+        "text",
+        "text",
     ]
     (row,) = _layer_rows(spec, histogram, 1)
     assert row["bin_start"] == BOTTLENECK
+    # The rule is labelled with its band quantile, beside the line.
+    (label,) = _layer_rows(spec, histogram, 2)
+    assert label["label"].endswith(" quantile")
+    # The draw count sits under the legend, left-aligned with it.
+    note = histogram["layer"][3]["mark"]
+    assert histogram["layer"][2]["mark"]["align"] == "left"
+    assert note["baseline"] == "top"
+    (draws,) = _layer_rows(spec, histogram, 3)
+    assert draws["note"].endswith(" bootstrap draws")
 
 
 def test_stability_has_no_grid_and_no_spines(monkeypatch):
@@ -797,3 +808,22 @@ def test_stability_title_under_fdr_variant(monkeypatch):
     fdr_title = " ".join(fdr_spec["title"]["text"])
     assert "Nominal persistence diagram against the bootstrap band" in fdr_title
     assert "confidence" not in fdr_title
+
+
+def test_stability_figure_opts_out_of_the_variant_footer():
+    import tomllib
+    from pathlib import Path
+
+    from dubanevics2026topological.build.figures import variant_figure_footer
+
+    config = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "config/figures.toml").read_text("utf-8")
+    )
+    assert config["figures"]["bootstrap_global_stability"]["variant_footer"] is False
+    settings = {
+        "figures": {"figures": {"bootstrap_global_stability": {"variant_footer": False}}},
+        "analysis": {},
+    }
+    assert (
+        variant_figure_footer(settings, figure_id="bootstrap_global_stability") is None
+    )

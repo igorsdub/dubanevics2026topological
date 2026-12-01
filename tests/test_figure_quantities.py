@@ -241,6 +241,7 @@ def _gap_build(
         inputs=inputs,
         notebook=None,
         render=render,
+        render_main=None,
         default=default,
         variants=frozenset({"vanilla"}),
     )

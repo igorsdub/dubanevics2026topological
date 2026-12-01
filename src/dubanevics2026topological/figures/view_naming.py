@@ -72,6 +72,8 @@ D10_VIEWS: dict[str, D10View] = {
         # The annotated style drawn as one chart (stops and synonymous leaves together),
         # the extra beside the two-row default; same keys, own name.
         D10View("tree_persistence_combined", "single", (1, 2), _NOMINAL_KEYS),
+        # The combined file with the fitness histogram vertical at the left of the tree.
+        D10View("tree_persistence_combined_left_histogram", "single", (1, 2), _NOMINAL_KEYS),
         D10View(
             "fitness_histogram",
             "single",

@@ -101,7 +101,7 @@ def test_the_correlation_panel_prints_spearman_rho_and_n() -> None:
     ).to_dict()
     rho = spearman_rho(_growth()["s"].to_numpy(), _growth()["se_pooled"].to_numpy())
     subtitle = spec["title"]["subtitle"][0]
-    assert subtitle == f"Spearman ρ = {rho:.3f}, n = 4 genotypes"
+    assert subtitle == f"Spearman ρ = {rho:.3f}, n = 4 sequences"
     # The same hexagon density as the agreement figure, no identity line.
     marks = []
 

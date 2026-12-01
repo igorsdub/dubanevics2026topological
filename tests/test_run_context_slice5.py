@@ -81,15 +81,15 @@ def test_bootstrap_paths_follow_the_context(tmp_path: Path) -> None:
     scan_path, survival_path = scan_module.scan_paths(context)
     scan_dir = tmp_path / "run_a" / "analysis" / "bootstrap_band_quantile_scan"
     assert (scan_path, survival_path) == (
-        scan_dir / "scan.parquet",
-        scan_dir / "survival.parquet",
+        scan_dir / "peaks_by_band_quantile.parquet",
+        scan_dir / "peaks_by_threshold.parquet",
     )
 
 
 def test_contextless_paths_resolve_the_environment_at_call_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FITNESSTREE_OUTPUT_ROOT", str(tmp_path / "late"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", str(tmp_path / "late"))
     assert bst.cache_dir() == tmp_path / "late" / "analysis" / "bootstrap_smoothed_tree"
     assert scan_module.scan_dir() == (
         tmp_path / "late" / "analysis" / "bootstrap_band_quantile_scan"
@@ -227,8 +227,8 @@ def test_band_scan_inputs_follow_a_non_default_output_root(tmp_path: Path) -> No
     (scan_dir / scan_module.RECORD_NAME).write_text("{}", encoding="utf-8")
     hashes = product._band_scan_inputs(context)
     assert set(hashes) == {
-        "scan/scan.parquet",
-        "scan/survival.parquet",
+        "scan/peaks_by_band_quantile.parquet",
+        "scan/peaks_by_threshold.parquet",
         "scan/provenance.json",
     }
     with pytest.raises(FileNotFoundError, match="bootstrap"):
@@ -236,7 +236,14 @@ def test_band_scan_inputs_follow_a_non_default_output_root(tmp_path: Path) -> No
     slot = bst.cache_dir(context)
     slot.mkdir(parents=True)
     (slot / "hills.parquet").write_bytes(b"h")
-    assert set(product._bootstrap_inputs(context)) == {"bootstrap/slot/hills.parquet"}
+    with pytest.raises(FileNotFoundError, match="draw_stats.parquet"):
+        product._bootstrap_inputs(context)
+    for name in ("draw_stats.parquet", "summary.json", "provenance.json"):
+        (slot / name).write_bytes(b"x")
+    assert set(product._bootstrap_inputs(context)) == {
+        f"bootstrap/slot/{name}"
+        for name in ("hills.parquet", "draw_stats.parquet", "summary.json", "provenance.json")
+    }
 
 
 def test_codon_entropy_bootstrap_inputs_follow_a_non_default_output_root(
@@ -250,7 +257,16 @@ def test_codon_entropy_bootstrap_inputs_follow_a_non_default_output_root(
     published = bst.checkpoint_dir(context)
     published.mkdir(parents=True)
     (published / "hills.parquet").write_bytes(b"h")
-    assert set(product._bootstrap_inputs(context)) == {"hills.parquet"}
+    with pytest.raises(FileNotFoundError, match="Bootstrap slot file"):
+        product._bootstrap_inputs(context)  # the published checkpoint is never hashed
+    slot = bst.cache_dir(context)
+    slot.mkdir(parents=True)
+    for name in ("hills.parquet", "draw_stats.parquet", "summary.json", "provenance.json"):
+        (slot / name).write_bytes(b"x")
+    assert set(product._bootstrap_inputs(context)) == {
+        f"bootstrap_smoothed_tree/{name}"
+        for name in ("hills.parquet", "draw_stats.parquet", "summary.json", "provenance.json")
+    }
 
 
 def test_full_analysis_stage_follows_the_raw_data_dir(
@@ -353,12 +369,12 @@ def test_context_without_a_chunk_dir_keeps_the_xdg_lookup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The stage hands no base to the store, so XDG_DATA_HOME still applies."""
-    monkeypatch.delenv("FITNESSTREE_BOOTSTRAP_CHUNK_DIR", raising=False)
+    monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     context = RunContext(root=tmp_path, output_root=tmp_path / "o", env={})
     assert bst._chunk_base(context) is None
     directory = bootstrap_chunks.chunk_directory({"a": 1}, bst._chunk_base(context))
-    assert directory.parent == tmp_path / "xdg" / "fitnesstree" / "bootstrap"
+    assert directory.parent == tmp_path / "xdg" / "dubanevics2026topological" / "bootstrap"
 
 
 def test_a_symlinked_default_raw_dir_keeps_the_in_repository_key(

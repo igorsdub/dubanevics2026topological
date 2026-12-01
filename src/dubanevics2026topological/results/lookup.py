@@ -265,7 +265,10 @@ def _available_candidates(context: RunContext, product: str) -> list[LoadedProdu
     candidates: list[LoadedProduct] = []
     paths = set((context.output_root / product).glob("*/manifest.json"))
     processed_folder = PROCESSED_DIRECTORY.get(product, product)
-    paths.update((context.processed_root / processed_folder).glob("*/manifest.json"))
+    processed_dir = context.processed_root / processed_folder
+    paths.update(processed_dir.glob("*/manifest.json"))
+    # Single kinds are published at depth one: <processed>/<kind>/manifest.json.
+    paths.update(processed_dir.glob("manifest.json"))
     for manifest_path in sorted(paths):
         manifest, report = _manifest_product(manifest_path.parent)
         if manifest.product_type != product:
@@ -293,6 +296,18 @@ def _available_candidates(context: RunContext, product: str) -> list[LoadedProdu
     return list(unique.values())
 
 
+def _ambiguity_hint(candidates: list[LoadedProduct]) -> str:
+    listing = ", ".join(
+        f"{item.path} (created_at {item.manifest.created_at})" for item in candidates
+    )
+    return (
+        f"{listing}. Older products of the same label (left by earlier code) can be "
+        "moved to `output/.superseded/<kind>/` with `just prune-superseded`, and the "
+        "current one is republished into `data/processed/` by `just processed-collect`; "
+        "otherwise rerun the recipe that produces the product."
+    )
+
+
 def load(
     product: str,
     label: str | None = None,
@@ -315,8 +330,7 @@ def load(
             )
         if len(matches) > 1:
             raise AmbiguousParentError(
-                f"Multiple products match {label!r}: "
-                + ", ".join(str(item.path) for item in matches)
+                f"Multiple products match {label!r}: " + _ambiguity_hint(matches)
             )
         candidate = _apply_expected(
             matches[0], expected if expected is not None else parsed.scientific_params
@@ -367,10 +381,52 @@ def load(
         )
     if len(candidates) > 1:
         raise AmbiguousParentError(
-            f"Multiple candidate {product!r} products: "
-            + ", ".join(str(item.path) for item in candidates)
+            f"Multiple candidate {product!r} products: " + _ambiguity_hint(candidates)
         )
     return _apply_expected(candidates[0], expected)
+
+
+def load_for_parent(
+    product: str,
+    label: str,
+    *,
+    parent_product: str,
+    parent_sha256: str,
+    context: RunContext,
+) -> LoadedProduct:
+    """Load the one product matching a hashless label whose recorded parent is the given one.
+
+    Older products of the same identity keys (left by earlier code) are ignored; when none
+    belongs to the parent the product is stale or missing, which is a distinct failure.
+    """
+    parsed = parse_label(label)
+    if parsed.product_name != product:
+        raise ValueError(
+            f"Requested {product!r}, but label identifies {parsed.product_name!r}."
+        )
+    matches = [
+        candidate
+        for candidate in _matching_labels(
+            _available_candidates(context, product), parsed
+        )
+        if any(
+            ref.get("product_type") == parent_product
+            and ref.get("scientific_id_sha256") == parent_sha256
+            for ref in candidate.manifest.parents
+        )
+    ]
+    if not matches:
+        raise MissingProductError(
+            f"No {product!r} product matching {label!r} was built from the current "
+            f"{parent_product} ({parent_sha256[:8]}): it is stale or missing; "
+            f"rebuild it (for ridges, run `just ridges-product`)."
+        )
+    if len(matches) > 1:
+        raise AmbiguousParentError(
+            f"Multiple {product!r} products match {label!r} for the current "
+            f"{parent_product}: " + _ambiguity_hint(matches)
+        )
+    return _apply_expected(matches[0], parsed.scientific_params)
 
 
 def _apply_expected(

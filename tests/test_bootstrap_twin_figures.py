@@ -65,7 +65,7 @@ def test_the_histogram_twin_table_repeats_its_source_figure_table():
 
 
 def test_the_codon_entropy_table_names_the_band_smoothed_graph():
-    assert _tables()[ENTROPY_ID]["candidate_title"] == "Topographer + FDR, bootstrapped"
+    assert _tables()[ENTROPY_ID]["candidate_title"] == "Topographer-FDR, bootstrapped"
 
 
 def test_the_entropy_figure_dims_every_branch_but_the_focused_ridge():
@@ -74,8 +74,9 @@ def test_the_entropy_figure_dims_every_branch_but_the_focused_ridge():
     assert "non_bridge_branch_opacity" not in table  # replaced by the key above
     assert "entropy_rect_opacity" not in table
     # Branch colours are the count scale, with its colour bar on the top tree.
-    assert table["colorbar_x_fraction"] == 0.9
-    assert table["count_legend_ticks"] == [1, 100, 10000]
+    assert table["colorbar_x_fraction"] == 1.0  # against the right edge, upper right
+    assert table["colorbar_top_inset"] == 0
+    assert "count_legend_ticks" not in table
 
 
 # -- tree histogram twin ------------------------------------------------------

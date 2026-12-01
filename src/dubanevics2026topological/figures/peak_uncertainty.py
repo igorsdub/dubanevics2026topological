@@ -14,11 +14,33 @@ as given (never recomputed here, never read from the manuscript quantity registr
 
 Every panel: y = fitness relative to WT (ticks: the domain's two ends, 0 and the panel's
 own threshold), x = pooled standard error, the threshold as a dashed unlabelled rule.
-The wild type is the repository's red star, drawn last on top; peaks are black triangles.
-The non-peak cloud is a matplotlib raster placed as a Vega-Lite image on the same scales,
-so the inline row budget stays on the vector marks. Y axis titles only on the left column,
-x axis titles only on the bottom row; each column is titled with its graph and each panel with its selection. One legend,
-in the top-right panel (Topographer graph, no FDR). Scales are shared across all four panels.
+The wild type is the repository's red star, drawn last on top; peaks are triangles: black,
+teal where synonymous (the peak's amino-acid sequence equals its adjacent saddle's in that
+panel's own tree, the persistence diagrams' definition). A peak carrying at
+least one stop codon gets the diagrams' crimson cross drawn over its own marker (black
+or teal triangle), so the overlap with synonymous stays visible. Draw order: black
+triangles, teal triangles, crosses. The key's ``●`` for synonymous is a deliberate match
+to the persistence diagrams' key; the plotted mark stays a triangle. The synonymous flag is the ``is_synonymous``
+column of a panel's scatter table (the leaves table's flag, joined on the peak's DNA sequence);
+without that column the figure marks and counts stop codons only.
+All sequences are drawn as a grey hexagon density behind the peaks (``figures/_hexbin.py``
+on the panel's pixel box over the fixed domains, ``hexbin_bins`` across; a logarithmic count
+scale from one sequence, light grey, to the busiest hexagon of any panel, dark grey), so the
+inline rows are the hexagons plus the vector marks. Y axis titles only on the left column,
+x axis titles only on the bottom row; each column is titled with its graph and each panel with its selection. Every
+panel carries a key in its top-right corner in the persistence diagrams' key style
+(``peaks (n)``, ``synonymous (n)``, ``≥1 stop (n)``); one legend row under the grid carries
+the horizontal colour bar ``Sequences`` (ticks 1, 10, 100, and 1000 only where reached) and
+the Wild type star. Scales are shared across all four panels.
+
+Two renders, chosen by ``build_peak_uncertainty_figure(headings=...)``. The titled twin
+(``headings=True``) prints each panel's heading and its full text block. The main render
+(``headings=False``) has the column headers (``Papkou graph``, ``Topographer graph``)
+above the top row only, centred over each column's plot area, a row label (``No FDR``,
+``FDR (BY, q = 0.05)``) left of each row, and the panel letters A to D in reading order,
+each in line with its panel's fitness axis title. The count lines under the headers are
+a switch, ``main_render_panel_counts`` in the figure's table (off as shipped); with them
+off the rows stand ``main_row_gap`` pixels apart.
 """
 
 from __future__ import annotations
@@ -35,12 +57,31 @@ import numpy as np
 import polars as pl
 
 from ._charts import (
+    _arial_text_width,
+    _legend_entry_layers,
+    _with_count,
     functional_threshold_layers,
     marker_config,
+    tree_marker_size,
 )
 from ._count_labels import count_label_text, fixed_label_text, general_label_text
-from .labels import PAPKOU, TOPOGRAPHER, state_label
-from .palette import EMPHASIS_BLACK, LIGHT_GREY, MEDIAN_GREY
+from ._density_background import (
+    DEFAULT_HEXBIN_BINS,
+    bar_height,
+    bar_layers,
+    bar_width,
+    count_maximum,
+    density_bins,
+    density_layer,
+)
+from ._panel_letters import panel_letter_layer, panel_letters, pin_y_axis_title
+from ..labels import PAPKOU, TOPOGRAPHER, fdr_row_label, graph_label, state_label
+from .palette import (
+    EMPHASIS_BLACK,
+    MEDIAN_GREY,
+    STOP_CODON_CRIMSON,
+    SYNONYMOUS_TEAL,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +95,9 @@ PANEL_VARIANTS = (
     "threshold=published_fdr=by_q=0.05",
     "threshold=reflected_fdr=by_q=0.05",
 )
+# The stop symbols of a translated amino-acid sequence. A figure may not import
+# product code from ``analysis``; a test keeps this equal to the annotations' own set.
+STOP_SYMBOLS = ("*", "%", "^", "&")
 # Columns are the graph (Papkou | Topographer), rows the selection (no FDR above BY FDR).
 PANEL_GRID = (
     ("threshold=published_fdr=none", "threshold=reflected_fdr=none"),
@@ -84,21 +128,33 @@ def row_label(diagnostics: dict[str, Any]) -> str:
     return f"{str(method).upper()} q = {general_label_text(diagnostics['fdr_q'])}"
 
 
-def _panel_subtitle(diagnostics: dict[str, Any]) -> list[str]:
+def main_row_label(diagnostics: dict[str, Any]) -> str:
+    """The main render's row label: ``No FDR`` or ``FDR (BY, q = 0.05)``, from the diagnostics."""
+    return fdr_row_label(diagnostics.get("fdr_method"), diagnostics.get("fdr_q"))
+
+
+def column_header(variant: str) -> str:
+    """The main render's column header: ``Papkou graph`` or ``Topographer graph``."""
+    return graph_label("published" if "threshold=published" in variant else "reflected")
+
+
+def _panel_subtitle(diagnostics: dict[str, Any], *, threshold_line: bool = True) -> list[str]:
     """Subtitle lines of one panel, every number from the product's diagnostics.
 
-    The FDR setting and the peak count, the functional threshold, then the sequence counts
-    (SEQUENCES, not peaks; the Uncertain class only where the variant has it) and the
-    largest component. The counts are printed through ``count_label_text``.
+    The peak count, the functional threshold (the titled twin only; ``threshold_line``),
+    then the sequence counts (SEQUENCES, not peaks; the Uncertain class only where the
+    variant has it) and the largest component. The counts are printed through
+    ``count_label_text``.
     """
-    lines = [
-        f"{count_label_text(diagnostics['peak_count'])} peaks",
-        (
+    lines = [f"{count_label_text(diagnostics['peak_count'])} peaks"]
+    if threshold_line:
+        lines.append(
             "Papkou et al. (2023) · Functional threshold = "
             f"{fixed_label_text(diagnostics['threshold'], 3)}"
-        ),
-        f"{count_label_text(diagnostics['functional_sequence_count'])} functional sequences",
-    ]
+        )
+    lines.append(
+        f"{count_label_text(diagnostics['functional_sequence_count'])} functional sequences"
+    )
     uncertain = diagnostics.get("uncertain_sequence_count")
     if uncertain is not None:
         lines.append(f"{count_label_text(uncertain)} uncertain sequences")
@@ -113,7 +169,7 @@ def _panel_subtitle(diagnostics: dict[str, Any]) -> list[str]:
 
 
 def build_peak_uncertainty_figure(
-    result: dict[str, Any], settings: dict[str, Any]
+    result: dict[str, Any], settings: dict[str, Any], *, headings: bool = True
 ) -> Any:
     """Build the 2×2 figure (graphs as columns, FDR settings as rows) from ``result["panels"]``, one payload per analysis variant.
 
@@ -122,6 +178,9 @@ def build_peak_uncertainty_figure(
     error: no panel stands in for another. Columns are the Papkou and Topographer graphs
     (``PANEL_GRID``); rows are nominal and FDR-corrected. Shared scales, Y axis only
     on the left column, one legend in the top-right panel, a dashed unlabelled rule per panel.
+
+    ``headings=True`` is the titled twin (panel headings and the threshold line, no
+    letters); ``headings=False`` is the main render (see the module docstring).
     """
     figure_settings = settings["figures"]["figures"][FIGURE_ID]
     rendering = settings["figures"].get("rendering", {})
@@ -142,13 +201,34 @@ def build_peak_uncertainty_figure(
 
     gap = int(appearance.get("panel_gap", 30))
     row_gap = int(appearance.get("row_gap", gap))
+    # The main render's count lines under the column headers are a switch; without
+    # them the rows close up to ``main_row_gap``.
+    show_counts = headings or bool(appearance.get("main_render_panel_counts", False))
+    if not show_counts:
+        row_gap = int(appearance.get("main_row_gap", row_gap))
     datasets: dict[str, Any] = {}
+    # The grey density of every panel, counted first so that one colour scale (and one
+    # bar) spans the busiest hexagon of all four.
+    panel_size = int(appearance.get("panel_size", 300))
+    densities = {
+        variant: density_bins(
+            _frame(panels[variant], "scatter"),
+            x="standard_error",
+            y="raw_fitness",
+            x_domain=se_domain,
+            y_domain=fitness_domain,
+            size=panel_size,
+            bins_across=int(appearance.get("hexbin_bins", DEFAULT_HEXBIN_BINS)),
+        )
+        for row_variants in PANEL_GRID
+        for variant in row_variants
+    }
+    count_max = max(count_maximum(bins) for bins, _ in densities.values())
     rows = len(PANEL_GRID)
-    legend_row_idx = 0  # top row (no FDR)
-    legend_col_idx = 1  # right column (Topographer graph)
     row_labels: list[str] = []
     columns_graph: list[set[str]] = [set() for _ in PANEL_GRID[0]]
     cells: list[list[Any]] = []
+    letters = iter(panel_letters(sum(len(row) for row in PANEL_GRID)))
 
     for row_idx, row_variants in enumerate(PANEL_GRID):
         row_diagnostics = [panels[variant]["diagnostics"] for variant in row_variants]
@@ -163,7 +243,12 @@ def build_peak_uncertainty_figure(
                 "The top row must be nominal (no FDR) and the bottom row FDR-corrected, "
                 f"found {labels[0]!r} in row {row_idx}."
             )
-        subtitles = [_panel_subtitle(diagnostics) for diagnostics in row_diagnostics]
+        subtitles = [
+            _panel_subtitle(diagnostics, threshold_line=headings)
+            if show_counts
+            else []
+            for diagnostics in row_diagnostics
+        ]
         # The panels of a row get the same number of lines, so their plots stay level.
         longest = max(len(lines) for lines in subtitles)
         for lines in subtitles:
@@ -173,6 +258,12 @@ def build_peak_uncertainty_figure(
             diagnostics = row_diagnostics[col_idx]
             columns_graph[col_idx].add(threshold_name(variant))
             scatter = _frame(panels[variant], "scatter")
+            if "is_synonymous" not in scatter.columns:
+                logger.info(
+                    "%s: the scatter table has no is_synonymous column; synonymous "
+                    "peaks are neither coloured nor counted.",
+                    threshold_name(variant),
+                )
             wild_type = diagnostics.get("wild_type_sequence")
             _warn_outside_domain(
                 scatter,
@@ -194,14 +285,23 @@ def build_peak_uncertainty_figure(
                     fitness_ticks=fitness_ticks,
                     se_domain=se_domain,
                     appearance=appearance,
-                    label=titles[col_idx],
+                    density=densities[variant],
+                    count_max=count_max,
+                    label=titles[col_idx] if headings else column_header(variant),
                     subtitle=subtitles[col_idx],
                     heading_font_size=int(appearance.get("heading_font_size", 18)),
                     subtitle_font_size=int(appearance.get("subtitle_font_size", 14)),
-                    show_column_title=True,
+                    show_column_title=headings or row_idx == 0,
+                    centre_title=not headings,
+                    letter=None if headings else next(letters),
+                    row_label=(
+                        main_row_label(diagnostics)
+                        if not headings and col_idx == 0
+                        else None
+                    ),
                     show_x_labels=(row_idx == rows - 1),
                     show_y_labels=(col_idx == 0),
-                    show_legend=(row_idx == legend_row_idx and col_idx == legend_col_idx),
+                    peak_count=int(diagnostics["peak_count"]),
                 )
             )
         cells.append(row_cells)
@@ -222,8 +322,18 @@ def build_peak_uncertainty_figure(
         .resolve_axis(y="independent")
         .resolve_scale(x="shared", y="shared")
     )
+    # One legend row, centred under the whole grid: it takes no panel width.
+    grid_width = len(PANEL_GRID[0]) * int(appearance.get("panel_size", 300)) + (
+        len(PANEL_GRID[0]) - 1
+    ) * gap
+    # The right column keeps its own y axis (threshold tick, labels) between the plots.
+    grid_width += float(appearance.get("legend_axis_strip", 84)) * (len(PANEL_GRID[0]) - 1)
+    legend_row = _legend_row(appearance, grid_width=grid_width, count_max=count_max)
+    chart = alt.vconcat(
+        chart, legend_row, spacing=int(appearance.get("legend_row_gap_below", 12))
+    )
     chart.datasets = datasets
-    return (
+    chart = (
         chart.configure(font=appearance.get("font_family", "Arial, Liberation Sans, Helvetica, sans-serif"))
         .configure_axis(
             labelFontSize=int(appearance.get("font_size", 15)),
@@ -237,6 +347,7 @@ def build_peak_uncertainty_figure(
         .configure_title(fontSize=int(appearance.get("font_size", 15)), anchor="start")
         .configure_view(strokeWidth=0)
     )
+    return chart if headings else pin_y_axis_title(chart, appearance)
 
 
 def _end_ticks(domain: list[float], step: float) -> list[float]:
@@ -245,6 +356,26 @@ def _end_ticks(domain: list[float], step: float) -> list[float]:
     lower = round(math.floor(domain[0] / step + 1e-9) * step, precision)
     upper = round(math.ceil(domain[1] / step - 1e-9) * step, precision)
     return sorted({lower, 0.0, upper})
+
+
+def standard_error_ticks(
+    appearance: dict[str, Any], se_domain: list[float]
+) -> tuple[list[float], int]:
+    """The pooled-SE tick values inside ``se_domain`` (multiples of the tick step) and their decimals."""
+    se_step = float(
+        appearance.get(
+            "standard_error_tick_step", appearance.get("se_tick_step", 0.04)
+        )
+    )
+    se_precision = max(0, math.ceil(-math.log10(se_step)))
+    se_min = round(math.floor(se_domain[0] / se_step) * se_step, se_precision)
+    se_max = round(math.ceil(se_domain[1] / se_step) * se_step, se_precision)
+    ticks = [
+        float(round(t, se_precision))
+        for t in np.arange(se_min, se_max + se_step / 2, se_step)
+        if se_domain[0] <= t <= se_domain[1]
+    ]
+    return ticks, se_precision
 
 
 def _frame(panel: dict[str, Any], name: str) -> pl.DataFrame:
@@ -338,14 +469,19 @@ def _scatter_panel(
     fitness_ticks: list[float],
     se_domain: list[float],
     appearance: dict[str, Any],
+    density: tuple[pl.DataFrame, float],
+    count_max: float,
     label: str,
     heading_font_size: int,
     subtitle_font_size: int,
     show_column_title: bool,
     show_x_labels: bool,
     show_y_labels: bool,
-    show_legend: bool = False,
+    peak_count: int | None = None,
     subtitle: list[str],
+    letter: str | None = None,
+    row_label: str | None = None,
+    centre_title: bool = False,
 ) -> Any:
     required = {
         "dna_sequence",
@@ -363,19 +499,7 @@ def _scatter_panel(
     # One switch, ``grid`` in the figure's table (false: ticks only, no grid lines),
     # for the chart-wide default and for every axis.
     grid = bool(appearance.get("grid", False))
-    se_step = float(
-        appearance.get(
-            "standard_error_tick_step", appearance.get("se_tick_step", 0.04)
-        )
-    )
-    se_precision = max(0, math.ceil(-math.log10(se_step)))
-    se_min = round(math.floor(se_domain[0] / se_step) * se_step, se_precision)
-    se_max = round(math.ceil(se_domain[1] / se_step) * se_step, se_precision)
-    se_ticks = [
-        float(round(t, se_precision))
-        for t in np.arange(se_min, se_max + se_step / 2, se_step)
-        if se_domain[0] <= t <= se_domain[1]
-    ]
+    se_ticks, se_precision = standard_error_ticks(appearance, se_domain)
     x_axis = alt.Axis(
         title=x_title if show_x_labels else None,
         values=se_ticks,
@@ -415,63 +539,69 @@ def _scatter_panel(
             alt.Tooltip("is_peak:N", title="Raw-fitness peak"),
         ],
     }
-    # The wild type is drawn once, as the star on top; the cloud and the triangles
-    # leave it out. The cloud is rasterized so Vega never receives those rows.
+    # The wild type is drawn once, as the star on top; the triangles leave it out.
     not_wild_type = (
         "true"
         if wild_type is None
         else f"datum.dna_sequence != {json.dumps(wild_type)}"
     )
     panel_size = int(appearance.get("panel_size", 300))
-    cloud_url = _raster_cloud(
-        _cloud_rows(frame, wild_type),
-        se_domain=se_domain,
-        fitness_domain=fitness_domain,
-        size=panel_size,
-        color=str(appearance.get("sequence_color", LIGHT_GREY)),
-        opacity=float(appearance.get("sequence_opacity", 0.65)),
-        point_size=float(appearance.get("sequence_point_size", 12)),
+    # The grey density of all sequences: the bottom layer, on the same fields, scales and
+    # axes as the vector marks, so the axes stay a single pair.
+    bins, radius = density
+    non_peaks = density_layer(
+        bins,
+        radius,
+        x_field="standard_error",
+        y_field="raw_fitness",
+        x_scale=x_scale,
+        y_scale=y_scale,
+        x_title=x_title,
+        y_title=y_title,
+        x_axis=x_axis,
+        y_axis=y_axis,
+        count_max=count_max,
     )
-    # One row at the domain's top-left. Same fields and scales as the vector
-    # marks, so the image covers the panel and the axes stay a single pair.
-    non_peaks = (
-        alt.Chart(
-            alt.Data(
-                values=[
-                    {
-                        "standard_error": se_domain[0],
-                        "raw_fitness": fitness_domain[1],
-                        "url": cloud_url,
-                    }
-                ]
+    synonymous_color = str(appearance.get("synonymous_teal", SYNONYMOUS_TEAL))
+
+    peak_size = int(appearance.get("peak_point_size", 112))
+    peak_opacity = float(appearance.get("stop_codon_tree_opacity", 0.7))
+
+    def peak_layer(condition: str, color: str, shape: str) -> Any:
+        return (
+            alt.Chart(data)
+            .transform_filter(f"datum.is_peak == true && {not_wild_type}{condition}")
+            .mark_point(
+                shape=shape,
+                filled=True,
+                size=peak_size,
+                color=color,
+                # The persistence diagrams' translucency, so overlapping peaks show through.
+                opacity=peak_opacity,
+                strokeWidth=0,
             )
+            .encode(**common)
         )
-        .mark_image(
-            width=panel_size,
-            height=panel_size,
-            align="left",
-            baseline="top",
-            aspect=False,
+
+    classes = peak_classes(frame)
+    # Every peak is a triangle: black, or teal where synonymous. The stop cross goes on
+    # top of either, so a peak that is both reads as a teal triangle with a red cross.
+    # (The key's ``●`` for synonymous is a deliberate match to the persistence diagrams'
+    # key; the plotted mark stays a triangle, as on those diagrams.)
+    if classes["synonymous"] is None:
+        peaks = peak_layer("", str(appearance.get("peak_color", EMPHASIS_BLACK)), "triangle-up")
+    else:
+        peaks = peak_layer(
+            " && datum.is_synonymous != true",
+            str(appearance.get("peak_color", EMPHASIS_BLACK)),
+            "triangle-up",
         )
-        .encode(
-            x=alt.X("standard_error:Q", title=x_title, axis=x_axis, scale=x_scale),
-            y=alt.Y("raw_fitness:Q", title=y_title, axis=y_axis, scale=y_scale),
-            url="url:N",
+    coloured = []
+    if classes["synonymous"] is not None:
+        coloured.append(
+            peak_layer(" && datum.is_synonymous == true", synonymous_color, "triangle-up")
         )
-    )
-    peaks = (
-        alt.Chart(data)
-        .transform_filter(f"datum.is_peak == true && {not_wild_type}")
-        .mark_point(
-            shape="triangle-up",
-            filled=True,
-            size=int(appearance.get("peak_point_size", 112)),
-            color=appearance.get("peak_color", EMPHASIS_BLACK),
-            opacity=float(appearance.get("peak_opacity", 1.0)),
-            strokeWidth=0,
-        )
-        .encode(**common)
-    )
+    coloured.append(_stop_cross_layer(data, common, not_wild_type, appearance))
     (threshold_rule,) = functional_threshold_layers(
         threshold,
         scale=y_scale,
@@ -487,8 +617,11 @@ def _scatter_panel(
     # Peaks sit on the topmost data layer, above the threshold rule.
     layers = [non_peaks, threshold_rule]
     layers.append(peaks)
-    if show_legend:
-        layers.extend(_legend_layers(appearance))
+    layers.extend(coloured)
+    if row_label is not None:
+        layers.append(_row_label_layer(row_label, appearance))
+    if peak_count is not None:
+        layers.extend(_peak_key_layers(peak_count, classes, appearance))
     if wild_type is not None and wild_type in set(frame["dna_sequence"].to_list()):
         # The topmost layer of the panel, in the style of the trees' wild-type star.
         star = marker_config(appearance, "wild_type", default_shape="star")
@@ -504,36 +637,124 @@ def _scatter_panel(
             )
             .encode(**common)
         )
-    panel = alt.layer(*layers).properties(
-        width=panel_size,
-        height=int(appearance.get("panel_size", 300)),
-        title=alt.TitleParams(
-            text=label if show_column_title else "",
-            subtitle=subtitle,
-            fontSize=heading_font_size if show_column_title else 0,
-            subtitleFontSize=subtitle_font_size,
-            fontWeight="bold",
-            anchor="start",
-            offset=int(appearance.get("title_offset", 10)),
-        ),
-    )
+    if letter is not None:
+        layers.append(panel_letter_layer(letter, appearance))
+    title_kwargs: dict[str, Any] = {
+        "subtitle": subtitle,
+        "fontSize": heading_font_size if show_column_title else 1,
+        "subtitleFontSize": subtitle_font_size,
+        "fontWeight": "bold",
+        # The main render centres a column header over the plot area; the twin's
+        # panel headings start at its left edge.
+        "anchor": "middle" if centre_title else "start",
+        "offset": int(appearance.get("title_offset", 10)),
+    }
+    properties: dict[str, Any] = {
+        "width": panel_size,
+        "height": int(appearance.get("panel_size", 300)),
+    }
+    if show_column_title or subtitle:
+        properties["title"] = alt.TitleParams(
+            # An empty heading would drop the subtitle with it: a no-break space keeps it.
+            text=label if show_column_title else "\u00a0",
+            **title_kwargs,
+        )
+    panel = alt.layer(*layers).properties(**properties)
     return panel
 
 
-def _cloud_rows(frame: pl.DataFrame, wild_type: str | None) -> pl.DataFrame:
-    """Non-peak sequences, excluding the wild type, in table order."""
-    mask = ~pl.col("is_peak")
-    if wild_type is not None:
-        mask = mask & (pl.col("dna_sequence") != wild_type)
-    return frame.filter(mask)
+def _stop_cross_layer(
+    data: Any, common: dict[str, Any], not_wild_type: str, appearance: dict[str, Any]
+) -> Any:
+    """The stop-codon cross over a peak's own marker, as on the persistence diagrams.
+
+    Figure 5's cross (``stop_cross_layer``: shape, colour, opacity ``stop_codon_tree_opacity``)
+    at the diagrams' cross-to-marker proportion: on the diagrams the cross has the marker's own
+    area (``stop_codon_tree_size`` both), so here it has the peak triangle's area
+    (``peak_point_size``). The stroke width ``stop_codon_stroke_width`` scales by the same
+    linear ratio as the size (square root of the area ratio), so the cross keeps its look.
+    """
+    marker = marker_config(appearance, "stop_codon", default_shape="x")
+    diagram_size = tree_marker_size(appearance)
+    triangle_size = int(appearance.get("peak_point_size", 112))
+    linear = (triangle_size / diagram_size) ** 0.5
+    return (
+        alt.Chart(data)
+        .transform_filter(
+            f"datum.is_peak == true && {not_wild_type} && datum.has_stop_codon == true"
+        )
+        .mark_point(
+            shape=marker.shape,
+            color=marker.color,
+            size=triangle_size,  # cross size = triangle size x 1 (both tree_marker_size on the diagrams)
+            opacity=float(appearance.get("stop_codon_tree_opacity", 0.7)),
+            # The stop_codon cross is a stroke with no interior.
+            filled=False,
+            strokeWidth=float(appearance.get("stop_codon_stroke_width", 0.5)) * linear,
+        )
+        .encode(**common)
+    )
+
+
+def _row_label_layer(text: str, appearance: dict[str, Any]) -> Any:
+    """A row label left of the y axis, rotated to read upwards, centred on the panel's height."""
+    height = int(appearance.get("panel_size", 300))
+    return (
+        alt.Chart(alt.Data(values=[{"label": text}]))
+        .mark_text(
+            angle=270,
+            align="center",
+            baseline="bottom",
+            fontSize=int(appearance.get("heading_font_size", 18)),
+            fontWeight="bold",
+            clip=False,
+        )
+        .encode(
+            x=alt.value(-float(appearance.get("row_label_offset", 90))),
+            y=alt.value(height / 2),
+            text="label:N",
+        )
+    )
+
+
+def _stop_flag() -> pl.Expr:
+    """True where the amino-acid sequence holds a stop symbol (``STOP_SYMBOLS``)."""
+    return (
+        pl.col("aa_sequence")
+        .fill_null("")
+        .str.contains_any(list(STOP_SYMBOLS))
+        .alias("has_stop_codon")
+    )
 
 
 def _vector_rows(frame: pl.DataFrame, wild_type: str | None) -> pl.DataFrame:
-    """Rows drawn as vector marks: peaks, plus the wild type when it is present."""
+    """Rows drawn as vector marks: peaks, plus the wild type when it is present.
+
+    Each row carries ``has_stop_codon`` (derived from ``aa_sequence``) and, when the
+    scatter table has the leaves flag, ``is_synonymous`` (null read as false).
+    """
     mask = pl.col("is_peak")
     if wild_type is not None:
         mask = mask | (pl.col("dna_sequence") == wild_type)
-    return frame.filter(mask)
+    rows = frame.filter(mask).with_columns(_stop_flag())
+    if "is_synonymous" in rows.columns:
+        rows = rows.with_columns(pl.col("is_synonymous").fill_null(False))
+    return rows
+
+
+def peak_classes(frame: pl.DataFrame) -> dict[str, int | None]:
+    """Counts of a panel's peaks by class: ``stop_codon`` (at least one stop symbol in the
+    amino-acid sequence) and ``synonymous`` (the leaves table's ``is_synonymous`` flag:
+    the peak's amino acids equal its adjacent saddle's in this panel's own tree).
+
+    A peak can be in both. ``synonymous`` is ``None`` when the table has no
+    ``is_synonymous`` column, so the figure cannot count or colour that class.
+    """
+    peaks = frame.filter(pl.col("is_peak")).with_columns(_stop_flag())
+    synonymous = None
+    if "is_synonymous" in peaks.columns:
+        synonymous = int(peaks["is_synonymous"].fill_null(False).sum())
+    return {"stop_codon": int(peaks["has_stop_codon"].sum()), "synonymous": synonymous}
 
 
 def _raster_cloud(
@@ -587,70 +808,177 @@ def _legend_font_size(appearance: dict[str, Any]) -> int:
     return int(appearance.get("heading_font_size", 18))
 
 
-def _legend_layers(appearance: dict[str, Any]) -> list[Any]:
-    """Legend in the top-right panel's upper-right corner: Peak above Not peak.
+def _peak_key_layers(
+    peak_count: int, classes: dict[str, int | None], appearance: dict[str, Any]
+) -> list[Any]:
+    """The panel's key in its top-right corner: ``peaks (n)``, ``synonymous (n)``, ``≥1 stop (n)``.
 
-    Each glyph repeats the plotted mark's own style (colour, opacity, shape, size).
-    The block stands ``legend_padding`` pixels from the panel's top and right
-    edges. Both glyphs stand in one column, left of the longest label, and both
-    labels start in one column. The text is the title's font size, and
-    ``legend_char_width`` is the average glyph width as a fraction of it.
+    The persistence diagrams' key style (``persistence_legend_layers``): the same glyph
+    and label layers, font size and line gap (Arial label widths unless ``persistence_legend_text_width`` says
+    ``estimate``), labels left-aligned beside their glyph and
+    the block right-aligned, but at the top (``legend_padding`` px from the top and right
+    edges) one entry per line. The glyphs are the persistence diagrams' key glyphs: ``▲`` black, ``●`` teal (a deliberate match to those keys; the plotted synonymous mark is a teal triangle) and ``×`` crimson (the plotted cross). The
+    synonymous entry is left out when the panel has no flag to count. Counts go through
+    ``count_label_text``.
     """
     size = int(appearance.get("panel_size", 300))
-    font_size = _legend_font_size(appearance)
+    padding = float(appearance.get("legend_padding", 8))
+    font_size = int(
+        appearance.get(
+            "persistence_legend_font_size", appearance.get("legend_font_size", 15)
+        )
+    )
+    line = font_size + int(appearance.get("persistence_legend_line_gap", 4))
+    glyph = 14
+    entries = [
+        (
+            "\u25b2",
+            _with_count("peaks", peak_count),
+            str(appearance.get("peak_color", EMPHASIS_BLACK)),
+        )
+    ]
+    if classes["synonymous"] is not None:
+        entries.append(
+            (
+                "\u25cf",
+                _with_count("synonymous", classes["synonymous"]),
+                str(appearance.get("synonymous_teal", SYNONYMOUS_TEAL)),
+            )
+        )
+    entries.append(
+        (
+            "\u00d7",
+            _with_count("\u22651 stop", classes["stop_codon"]),
+            str(appearance.get("stop_codon_color", STOP_CODON_CRIMSON)),
+        )
+    )
+    # Tabulated Arial advances by default, so the block's right edge meets the padding.
+    if appearance.get("persistence_legend_text_width", "arial") == "arial":
+
+        def label_width(label: str) -> int:
+            return math.ceil(_arial_text_width(label, font_size))
+
+    else:
+
+        def label_width(label: str) -> int:
+            return math.ceil(0.55 * font_size * len(label))
+
+    x0 = size - padding - glyph - max(label_width(label) for _, label, _ in entries)
+    layers: list[Any] = []
+    for index, (glyph_mark, label, color) in enumerate(entries):
+        y = padding + font_size / 2 + index * line
+        layers.extend(_legend_entry_layers(glyph_mark, label, color, x0, y, font_size))
+    return layers
+
+
+def _legend_row(
+    appearance: dict[str, Any],
+    *,
+    grid_width: float,
+    entries: tuple[tuple[str, str, str, float], ...] | None = None,
+    font_size: int | None = None,
+    count_max: float | None = None,
+) -> Any:
+    """Legend as one horizontal row centred under the grid: the colour bar, then Wild type.
+
+    ``count_max`` (the busiest hexagon) draws the horizontal ``Sequences`` colour bar
+    (``_density_background.bar_layers``) first, when ``entries`` is not given or ``count_max``
+    is.
+
+    The peak classes are keyed inside each panel (``_peak_key_layers``).
+
+    Each glyph repeats the plotted mark's own style (colour, opacity, shape, size) and
+    stands ``legend_marker_gap`` pixels left of its label; entries are ``legend_item_gap``
+    pixels apart. The text is the title's font size and ``legend_char_width`` is the
+    average glyph width as a fraction of it. The row's chart starts at the left edge of
+    the first plot (Vega-Lite's concat origin, the axes hang left of it), so centring
+    on ``grid_width``, the two plots and their gap, centres it under the grid.
+
+    ``entries`` replaces the two default entries: ``(label, shape, colour, opacity)``
+    each, where the shape ``"dash"`` is a short dashed line in the threshold rule's style
+    (``threshold_dash`` and ``threshold_width``) instead of a point. ``font_size`` replaces
+    the title's size (S16 sets its row to the axis tick labels' size).
+    """
+    if font_size is None:
+        font_size = _legend_font_size(appearance)
     char_width = float(appearance.get("legend_char_width", 0.6))
     marker_gap = float(appearance.get("legend_marker_gap", 10))
-    row_gap = float(appearance.get("legend_row_gap", 2))
-    padding = float(appearance.get("legend_padding", 8))
+    entry_gap = float(appearance.get("legend_item_gap", 28))
     marker_size = int(appearance.get("peak_point_size", 112))
+    dash_length = float(appearance.get("legend_dash_length", 24))
     star = marker_config(appearance, "wild_type", default_shape="star")
-    entries = (
-        (
-            "Peak",
-            "triangle-up",
-            appearance.get("peak_color", EMPHASIS_BLACK),
-            float(appearance.get("peak_opacity", 1.0)),
-        ),
-        (
-            "Not peak",
-            "circle",
-            appearance.get("sequence_color", LIGHT_GREY),
-            float(appearance.get("sequence_opacity", 0.65)),
-        ),
+    if entries is None:
         # The wild type repeats its plotted star (the trees' red star).
-        (
-            "Wild type",
-            star.shape,
-            star.color,
-            star.opacity,
-        ),
+        entries = (("Wild type", star.shape, star.color, star.opacity),)
+    # A dashed sample starts at the entry's x and is ``dash_length`` wide, so its label
+    # sits that much further right than a point's.
+    extras = [dash_length if shape == "dash" else 0.0 for _, shape, *_ in entries]
+    widths = [len(label) * font_size * char_width for label, *_ in entries]
+    tick_font = int(appearance.get("font_size", 15))
+    block = bar_width(appearance, font_size) if count_max is not None else 0.0
+    total = (
+        sum(marker_gap + extra + width for width, extra in zip(widths, extras, strict=True))
+        + entry_gap * (len(entries) - 1)
+        + (block + entry_gap if count_max is not None else 0.0)
     )
-    text_x = (
-        size
-        - padding
-        - max(len(label) for label, *_ in entries) * font_size * char_width
-    )
-    marker_x = text_x - marker_gap
+    x = (grid_width - total) / 2
+    y = font_size / 2 + 2
     layers: list[Any] = []
-    for index, (label, shape, color, opacity) in enumerate(entries):
-        # Row 0 is the top one; y counts pixels down from the plot's top edge.
-        y = padding + font_size / 2 + index * (font_size + row_gap)
-        data = alt.Data(values=[{"label": label}])
-        layers.append(
-            alt.Chart(data)
-            .mark_point(
-                shape=shape,
-                filled=True,
-                color=color,
-                size=marker_size,
-                opacity=opacity,
-                strokeWidth=0,
+    if count_max is not None:
+        layers.extend(
+            bar_layers(
+                appearance,
+                x=x,
+                y=y,
+                count_max=count_max,
+                font_size=font_size,
+                tick_font=tick_font,
             )
-            .encode(x=alt.value(marker_x), y=alt.value(y))
         )
+        x += block + entry_gap
+    for (label, shape, color, opacity), width, extra in zip(
+        entries, widths, extras, strict=True
+    ):
+        data = alt.Data(values=[{"label": label}])
+        if shape == "dash":
+            layers.append(
+                alt.Chart(data)
+                .mark_rule(
+                    color=color,
+                    opacity=opacity,
+                    strokeDash=[
+                        float(value) for value in appearance.get("threshold_dash", [5, 4])
+                    ],
+                    strokeWidth=float(appearance.get("threshold_width", 1.2)),
+                )
+                .encode(
+                    x=alt.value(x),
+                    x2=alt.value(x + extra),
+                    y=alt.value(y),
+                )
+            )
+        else:
+            layers.append(
+                alt.Chart(data)
+                .mark_point(
+                    shape=shape,
+                    filled=True,
+                    color=color,
+                    size=marker_size,
+                    opacity=opacity,
+                    strokeWidth=0,
+                )
+                .encode(x=alt.value(x), y=alt.value(y))
+            )
         layers.append(
             alt.Chart(data)
             .mark_text(align="left", baseline="middle", fontSize=font_size, dx=0)
-            .encode(x=alt.value(text_x), y=alt.value(y), text="label:N")
+            .encode(
+                x=alt.value(x + marker_gap + extra), y=alt.value(y), text="label:N"
+            )
         )
-    return layers
+        x += marker_gap + extra + width + entry_gap
+    height = font_size + 4
+    if count_max is not None:
+        height = max(height, int(math.ceil(bar_height(appearance, font_size, tick_font))))
+    return alt.layer(*layers).properties(width=int(grid_width), height=height)

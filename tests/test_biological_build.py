@@ -109,11 +109,11 @@ def test_biological_figure_rejects_vanilla_before_loading_analysis(monkeypatch):
     monkeypatch.setattr(build, "load_settings", lambda: settings)
     install_fake_figures(
         monkeypatch,
-        SimpleNamespace(FIGURE_IDS=("study_tree_persistence_biology",)),
+        SimpleNamespace(FIGURE_IDS=("published_tree_persistence_biology",)),
     )
     with pytest.raises(ValueError, match="canonical annotated"):
         build.build_figures(
-            ("study_tree_persistence_biology",), variants=("vanilla",)
+            ("published_tree_persistence_biology",), variants=("vanilla",)
         )
 
 
@@ -122,7 +122,7 @@ def test_biological_build_uses_cached_study_payload_and_canonical_output(
 ):
     import sys
 
-    figure_id = "study_tree_persistence_biology"
+    figure_id = "published_tree_persistence_biology"
     settings = {
         "figures": {
             "variants": ["vanilla", "annotated"],

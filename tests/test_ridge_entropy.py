@@ -203,11 +203,8 @@ def stubbed(tmp_path, monkeypatch):
     )
     ridges = _saved("ridges", "ridges", tmp_path, **{"members.parquet": _members()})
     leaf = SimpleNamespace(label="leaves-band")
-    monkeypatch.setattr(
-        product,
-        "_verified",
-        lambda loader, kind, label: ridges if kind == "ridges" else leaf,
-    )
+    monkeypatch.setattr(product, "_verified", lambda loader, kind, label: leaf)
+    monkeypatch.setattr(product, "_ridges_for", lambda *a: ridges)
     monkeypatch.setattr(product, "_parent", lambda *a: tree)
     monkeypatch.setattr(product, "_landscape_for", lambda *a: landscape)
     return context, {state: "leaves-band" for state in product.BAND_STATES}

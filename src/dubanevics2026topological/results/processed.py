@@ -65,9 +65,14 @@ RAW_README = "README.md"
 DEPOSIT_README = """\
 # Processed data
 
-The finished results of the analysis, written by `just all` and checked against
-`MANIFEST.tsv` (path, bytes, sha256) by `just check-manifest`. `just figures` renders
-every figure and table from this folder alone and computes nothing.
+The finished results of the analysis, written by `just all` or downloaded by
+`just fetch-data`, and checked against `MANIFEST.tsv` (path, bytes, sha256) by
+`just check-manifest`. `just figures` renders every figure and table from this folder alone
+and computes nothing. Do not edit a file here by hand.
+
+The records inside carry the commit they were computed at. It can be a commit of the private
+development history, which is not in the public repository; the code that produced the
+results is equivalent to the released code for every computed result.
 
 ## Credit and licence
 
@@ -458,6 +463,14 @@ def _mirror_roots(output_root: Path) -> list[tuple[str, Path, tuple[str, ...], t
     return roots
 
 
+def _old_layout_scan(directory: Path) -> bool:
+    """True when a scan product folder lacks the current tables and has the old-named ones."""
+    from ..analysis.bootstrap_band_quantile_scan import LEGACY_FILES, SCAN_FILE, SURVIVAL_FILE
+
+    has_new = all((directory / name).is_file() for name in (SCAN_FILE, SURVIVAL_FILE))
+    return not has_new and any((directory / name).is_file() for name in LEGACY_FILES)
+
+
 def collect(context: RunContext) -> list[Path]:
     """Copy the finished stage outputs of ``output/`` into ``data/processed/``, by name.
 
@@ -495,6 +508,14 @@ def collect(context: RunContext) -> list[Path]:
         newest = {}
         for variant_root, directory in _manifest_directories(output_root, kind):
             state = _variant_state(variant_root, output_root, kind)
+            if kind == "bootstrap_band_quantile_scan" and _old_layout_scan(directory):
+                warnings.warn(
+                    f"Not collected: {directory} uses the old scan.parquet/survival.parquet "
+                    "names; rerun `just bootstrap-band-scans` or "
+                    "`just bootstrap-band-quantile-scan-product`.",
+                    stacklevel=2,
+                )
+                continue
             if state not in newest or _created(directory) >= _created(newest[state]):
                 newest[state] = directory
         folder = PROCESSED_DIRECTORY.get(kind, kind)
@@ -506,6 +527,12 @@ def collect(context: RunContext) -> list[Path]:
                 shutil.rmtree(target)
             target.mkdir(parents=True, exist_ok=True)
             shutil.copytree(directory, target, dirs_exist_ok=True)
+            if folder == SHARED_SCAN_FOLDER:
+                # Tables written before the rename (``scan.parquet``, ``survival.parquet``)
+                # must not stay beside the new ones.
+                from ..analysis.bootstrap_band_quantile_scan import remove_legacy_files
+
+                remove_legacy_files(target)
             written.append(target)
     for kind in SINGLE_KINDS:
         directories = [d for _, d in _manifest_directories(output_root, kind)]

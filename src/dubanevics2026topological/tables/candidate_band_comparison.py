@@ -29,13 +29,16 @@ import matplotlib.pyplot as plt
 import polars as pl
 
 from ..analysis.branch_decomposition import BranchDecomposition
+from ..labels import TOPOGRAPHER_FDR
 from ..sequence_distances import hamming_distance
+from .sidecar import public_view
 
 VARIANT = "threshold=reflected_fdr=by_q=0.05"
 TABLE_STEM = "candidate_band_comparison"
 SIDECAR_NAME = ".candidate-band-comparison-provenance.json"
 COLUMNS = ("statistic", "split_tree", "band_simplified_tree")
 COLUMN_TITLES = ("Split tree", "Bootstrapped tree")
+TABLE_TITLE = f"{TOPOGRAPHER_FDR}: split tree and band-simplified tree"
 HS_ORDERS = (1, 2, 3, 4)
 
 
@@ -188,9 +191,9 @@ def sequences_from_assignments(
 
 def readme_text(*, n_replicates: int, seed: int, band_quantile: float) -> str:
     """How each row is defined, including the band settings actually used."""
-    return f"""# Topographer + FDR split tree and its bootstrap-band tree
+    return f"""# {TOPOGRAPHER_FDR} split tree and its bootstrap-band tree
 
-Manuscript Table 2. Variant `threshold=reflected_fdr=by_q=0.05`: the Topographer + FDR graph selected by Benjamini–Yekutieli at nominal q = 0.05 with the median-reflected cutoff. Column `split_tree` is that graph's nominal split tree. Column `band_simplified_tree` is the same tree after direct band simplification.
+Manuscript Table 2. Variant `threshold=reflected_fdr=by_q=0.05`: the {TOPOGRAPHER_FDR} graph selected by Benjamini–Yekutieli at nominal q = 0.05 with the median-reflected cutoff. Column `split_tree` is that graph's nominal split tree. Column `band_simplified_tree` is the same tree after direct band simplification.
 
 Band settings are those of the restored bootstrap checkpoint (`summary.json` `settings`), read by `load_cached_bootstrap_smoothed_tree`. This table does not draw. The values used are draws (n_replicates) = {n_replicates}, seed = {seed}, band quantile = {band_quantile}. `config/analysis.toml` `[bootstrap_smoothed_tree]` carries the same triple when that file is unchanged. This table is manuscript Table 2.
 
@@ -227,7 +230,7 @@ def render_png(rows: Sequence[Mapping[str, str]], path: Path) -> None:
     figure, axis = plt.subplots(figsize=(14, 0.55 * (len(rows) + 2) + 0.8))
     axis.axis("off")
     axis.set_title(
-        "Topographer + FDR: split tree and band-simplified tree",
+        TABLE_TITLE,
         loc="left",
         fontsize=12,
         pad=12,
@@ -250,7 +253,7 @@ def render_png(rows: Sequence[Mapping[str, str]], path: Path) -> None:
 def _markdown(rows: Sequence[Mapping[str, str]], *, note: str) -> str:
     headers = ("Statistic", *COLUMN_TITLES)
     lines = [
-        "# Topographer + FDR split tree and its bootstrap-band tree",
+        f"# {TOPOGRAPHER_FDR} split tree and its bootstrap-band tree",
         "",
         "| " + " | ".join(headers) + " |",
         "| " + " | ".join("---" for _ in headers) + " |",
@@ -275,7 +278,7 @@ def _html_document(rows: Sequence[Mapping[str, str]]) -> str:
         + "</tr>"
         for row in rows
     )
-    title = "Topographer + FDR: split tree and band-simplified tree"
+    title = TABLE_TITLE
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f"<title>{html.escape(title)}</title></head><body>"
@@ -300,7 +303,10 @@ def write_table(
     note = readme_text(
         n_replicates=n_replicates, seed=seed, band_quantile=band_quantile
     )
-    payload = json.dumps(dict(provenance), indent=2) + "\n"
+    # The table's JSON carries values only; the full record (digests, run paths) goes to
+    # the untracked sidecar.
+    payload = json.dumps(public_view(dict(provenance)), indent=2) + "\n"
+    full_payload = json.dumps(dict(provenance), indent=2) + "\n"
     csv_path = directory / f"{TABLE_STEM}.csv"
     tsv_path = directory / f"{TABLE_STEM}.tsv"
     html_path = directory / f"{TABLE_STEM}.html"
@@ -316,7 +322,7 @@ def write_table(
     _write_text(readme_path, note)
     render_png(rows, png_path)
     sidecar.parent.mkdir(parents=True, exist_ok=True)
-    sidecar.write_text(payload, encoding="utf-8")
+    sidecar.write_text(full_payload, encoding="utf-8")
     return [
         csv_path,
         tsv_path,
@@ -348,6 +354,27 @@ def copy_flat_tables(written: list[Path], table_dir: Path) -> list[Path]:
     return copied
 
 
+def publish_flat_tables(written: Sequence[Path], shelf: Path) -> list[Path]:
+    """Copy the flat csv/html/md/json stems of a variant build into ``shelf``.
+
+    ``shelf`` is ``<output>/tables/canonical`` of the root the build was invoked under
+    (``output/`` for the recipe). The bytes are the variant's own flat copies, whose
+    JSON is already the public view (no byte hashes, commit hashes or absolute paths).
+    """
+    shelf.mkdir(parents=True, exist_ok=True)
+    published: list[Path] = []
+    for path in written:
+        if (
+            path.parent.name != TABLE_STEM
+            and path.stem == TABLE_STEM
+            and path.suffix in {".csv", ".html", ".md", ".json"}
+        ):
+            target = shelf / path.name
+            target.write_bytes(path.read_bytes())
+            published.append(target)
+    return published
+
+
 def build_candidate_band_comparison(context: Any | None = None) -> list[Path]:
     """Load the pinned bootstrap, decompose both trees, and write the table.
 
@@ -370,7 +397,7 @@ def build_candidate_band_comparison(context: Any | None = None) -> list[Path]:
         context = RunContext(output_root=root, variant_name=VARIANT)
     if context.variant_name != VARIANT:
         raise ValueError(
-            f"This table is the {VARIANT} Topographer + FDR graph, got {context.variant_name!r}."
+            f"This table is the {VARIANT} {TOPOGRAPHER_FDR} graph, got {context.variant_name!r}."
         )
     settings = load_settings(context)
     bootstrap = load_cached_bootstrap_smoothed_tree(settings, context=context)

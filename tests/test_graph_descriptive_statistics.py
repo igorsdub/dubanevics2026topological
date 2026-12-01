@@ -133,7 +133,7 @@ def test_export_writes_an_en_dash_and_the_readme(tmp_path) -> None:
     csv_text = written["graph_descriptive_statistics.csv"]
     assert EN_DASH in csv_text
     assert "functional threshold" not in csv_text
-    assert "Papkou" in csv_text and "Topographer + FDR" in csv_text
+    assert "Papkou" in csv_text and "Topographer-FDR" in csv_text
     header, first = written["graph_descriptive_statistics.tsv"].splitlines()[:2]
     assert "\t" in header
     assert first.startswith("nodes\t4\t")

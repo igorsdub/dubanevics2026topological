@@ -37,7 +37,7 @@ def test_variant_footer_median_reflected_without_bootstrap() -> None:
     settings = _variant_settings("threshold=reflected_fdr=by_q=0.05")
     footer = variant_figure_footer(settings, has_bootstrap=False)
     expected = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
@@ -47,7 +47,7 @@ def test_variant_footer_median_reflected_without_bootstrap() -> None:
 
     lines = variant_figure_footer(settings, has_bootstrap=False, as_lines=True)
     assert lines == [
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component",
     ]
 
@@ -56,7 +56,7 @@ def test_variant_footer_median_reflected_with_bootstrap() -> None:
     settings = _variant_settings("threshold=reflected_fdr=by_q=0.05")
     footer = variant_figure_footer(settings, has_bootstrap=True, bootstrap_draws=10000)
     expected = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component · "
         "10,000 bootstrap draws"
@@ -68,7 +68,7 @@ def test_variant_footer_median_reflected_with_bootstrap() -> None:
         settings, has_bootstrap=True, bootstrap_draws=10000, as_lines=True
     )
     assert lines == [
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component · 10,000 bootstrap draws",
     ]
 
@@ -80,7 +80,7 @@ def test_variant_footer_papkou_original_without_bootstrap() -> None:
     settings = _variant_settings("threshold=published_fdr=by_q=0.05")
     footer = variant_figure_footer(settings, has_bootstrap=False)
     expected = (
-        "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209) · "
+        "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
@@ -90,7 +90,7 @@ def test_variant_footer_papkou_original_without_bootstrap() -> None:
 
     lines = variant_figure_footer(settings, has_bootstrap=False, as_lines=True)
     assert lines == [
-        "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209) · BY, nominal q = 0.05",
+        "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component",
     ]
 
@@ -99,7 +99,7 @@ def test_variant_footer_papkou_original_with_bootstrap() -> None:
     settings = _variant_settings("threshold=published_fdr=by_q=0.05")
     footer = variant_figure_footer(settings, has_bootstrap=True, bootstrap_draws=10000)
     expected = (
-        "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209) · "
+        "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component · "
         "10,000 bootstrap draws"
@@ -111,7 +111,7 @@ def test_variant_footer_papkou_original_with_bootstrap() -> None:
         settings, has_bootstrap=True, bootstrap_draws=10000, as_lines=True
     )
     assert lines == [
-        "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209) · BY, nominal q = 0.05",
+        "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component · 10,000 bootstrap draws",
     ]
 
@@ -122,24 +122,24 @@ def test_variant_footer_papkou_original_with_bootstrap() -> None:
 def test_split_footer_lines_balanced() -> None:
     # 3 segments
     three = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
     assert split_footer_lines(three) == [
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component",
     ]
 
     # 4 segments
     four = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component · "
         "10,000 bootstrap draws"
     )
     assert split_footer_lines(four) == [
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component · 10,000 bootstrap draws",
     ]
 
@@ -182,7 +182,17 @@ def test_every_figure_spec_is_classified_as_candidate_or_non_candidate() -> None
     # Listing it in NON_CANDIDATE_FIGURE_IDS edits build/__init__.py, which is hashed
     # into saved stage fingerprints, so that move is a follow-up ticket. This allowance
     # names this one figure; any other unclassified spec still fails.
-    pending_classification = {"reflected_fdr_trees"}
+    # peak_pair_distances_combined (Supplementary S15) is the same case: listing it would
+    # edit build/common.py, hashed into stage fingerprints (a combined figure is not in
+    # CANDIDATE_FIGURE_IDS, so it gets no Candidate footer either way).
+    # stop_codon_fitness_by_position (Supplementary S16) is the same case: listing it
+    # would edit build/common.py. stop_codon_fitness_grid (Supplementary S17) likewise.
+    pending_classification = {
+        "reflected_fdr_trees",
+        "peak_pair_distances_combined",
+        "stop_codon_fitness_by_position",
+        "stop_codon_fitness_grid",
+    }
     assert (
         CANDIDATE_FIGURE_IDS | NON_CANDIDATE_FIGURE_IDS | pending_classification
         == all_specs
@@ -190,7 +200,7 @@ def test_every_figure_spec_is_classified_as_candidate_or_non_candidate() -> None
     assert CANDIDATE_FIGURE_IDS.isdisjoint(NON_CANDIDATE_FIGURE_IDS)
     assert pending_classification.isdisjoint(
         CANDIDATE_FIGURE_IDS | NON_CANDIDATE_FIGURE_IDS
-    ), "reflected_fdr_trees is now classified; remove the allowance"
+    ), "a pending figure is now classified; remove it from the allowance"
     assert (
         variant_figure_footer(
             _variant_settings("threshold=reflected_fdr=by_q=0.05"),
@@ -238,7 +248,7 @@ def test_variant_footer_attaches_only_to_candidate_figures() -> None:
             bootstrap_draws=10000 if fig_id in BOOTSTRAP_FIGURE_IDS else None,
         )
         assert footer is not None, f"Expected footer for candidate figure {fig_id}"
-        assert footer.startswith("Topographer + FDR graph: ")
+        assert footer.startswith("Topographer-FDR graph: ")
         if fig_id in BOOTSTRAP_FIGURE_IDS:
             assert "10,000 bootstrap draws" in footer
         else:
@@ -304,7 +314,7 @@ def test_apply_figure_footer_attaches_bottom_title() -> None:
         .encode(x="x:Q", y="y:Q")
     )
     footer_text = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
@@ -313,7 +323,7 @@ def test_apply_figure_footer_attaches_bottom_title() -> None:
     spec = result.to_dict()
     # Expect text wrapped into 2 balanced lines
     expected_lines = [
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · BY, nominal q = 0.05",
         "≥1 retained Functional endpoint, largest component",
     ]
     assert spec["title"]["text"] == expected_lines
@@ -329,7 +339,7 @@ def test_apply_figure_footer_preserves_existing_top_title() -> None:
         .properties(title=alt.TitleParams(text="Top Title", subtitle="My Subtitle"))
     )
     footer_text = (
-        "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209) · "
+        "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
@@ -339,7 +349,7 @@ def test_apply_figure_footer_preserves_existing_top_title() -> None:
     svg = vl_convert.vegalite_to_svg(result.to_dict())
     assert "Top Title" in svg
     assert "My Subtitle" in svg
-    assert "Papkou + FDR graph: Papkou threshold" in svg
+    assert "Papkou-FDR graph: Papkou threshold" in svg
     assert "≥1 retained Functional endpoint" in svg
 
 
@@ -373,6 +383,7 @@ def test_render_one_with_and_without_footer(tmp_path: Path) -> None:
 def test_bootstrap_figure_ids_exact_set() -> None:
     expected = {
         "candidate_tree_bootstrap_biology",
+        "candidate_tree_bootstrap_biology_left_histogram",
         "bootstrap_tree_histogram",
         "bootstrap_codon_entropy",
         "bootstrap_global_stability",
@@ -390,7 +401,7 @@ def test_apply_figure_footer_preserves_and_migrates_top_level_datasets() -> None
     chart = alt.Chart("named_data").mark_point().encode(x="x:Q", y="y:Q")
     chart.datasets = {"named_data": data}
     footer_text = (
-        "Topographer + FDR graph: Topographer threshold (T = −0.253159) · "
+        "Topographer-FDR graph: Topographer threshold (T = −0.253159) · "
         "BY, nominal q = 0.05 · "
         "≥1 retained Functional endpoint, largest component"
     )
@@ -400,4 +411,4 @@ def test_apply_figure_footer_preserves_and_migrates_top_level_datasets() -> None
     import vl_convert
 
     svg = vl_convert.vegalite_to_svg(result.to_dict())
-    assert "Topographer + FDR graph: Topographer threshold" in svg
+    assert "Topographer-FDR graph: Topographer threshold" in svg

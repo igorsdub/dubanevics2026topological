@@ -84,7 +84,7 @@ def build_fitness_se_correlation_figure(
         panel_title=str(appearance.get("title", "Fitness against standard error")),
         subtitle=(
             f"Spearman ρ = {fixed_label_text(rho, 3)}, "
-            f"n = {count_label_text(frame.height)} genotypes"
+            f"n = {count_label_text(frame.height)} sequences"
         ),
         width=panel_size,
         height=panel_size,

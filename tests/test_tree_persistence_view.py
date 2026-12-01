@@ -130,11 +130,11 @@ def test_population_titles() -> None:
     assert population_title({"graph": "full"}) == "Full"
     assert population_title({"thr": "reflected", "fdr": "none"}) == "Topographer"
     assert (
-        population_title({"thr": "published", "fdr": "by", "q": 0.05}) == "Papkou + FDR"
+        population_title({"thr": "published", "fdr": "by", "q": 0.05}) == "Papkou-FDR"
     )
     assert (
         population_title({"thr": "reflected", "fdr": "by", "tree": "band"})
-        == "Topographer + FDR, bootstrapped"
+        == "Topographer-FDR, bootstrapped"
     )
 
 
@@ -223,9 +223,26 @@ def test_diagram_key_is_inside_the_diagram_not_a_row_below(monkeypatch, style) -
         if layer.get("mark", {}).get("type") == "text"
     ]
     labels = [mark["text"] for mark in marks if mark["text"] not in {"▲", "▽", "★"}]
-    assert labels == ["peak"]  # no valley entry
+    assert labels == ["peaks (2)"]  # no valley entry
     ys = [mark["y"] for mark in marks if mark["text"] in labels]
     assert ys == sorted(ys) and len(set(ys)) == 1
+
+
+def test_histogram_false_leaves_a_plain_tree_and_diagram_row(monkeypatch) -> None:
+    _patch_panels(monkeypatch, [])
+    with_histogram = view.build_tree_persistence_figure(
+        _inputs(), SETTINGS, "annotated", title=None, subtitle=None
+    )
+    plain = view.build_tree_persistence_figure(
+        _inputs(), SETTINGS, "annotated", title=None, subtitle=None, histogram=False
+    )
+    # Default: histogram above the diagram, spacer above the tree.
+    assert len(with_histogram.hconcat[1].vconcat) == 2
+    # No histogram: the tree and the diagram sit side by side in one row, no gap.
+    tree, diagram = plain.hconcat
+    assert not hasattr(tree, "vconcat") or not tree.vconcat
+    assert not hasattr(diagram, "vconcat") or not diagram.vconcat
+    assert tree.height == diagram.height == 50
 
 
 def has_wild_type(tree_analysis) -> bool:

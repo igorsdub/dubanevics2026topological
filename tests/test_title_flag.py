@@ -94,3 +94,19 @@ def test_every_registered_figure_has_an_untitled_and_a_titled_path(tmp_path):
             assert plain != titled
             seen.add((plain, titled))
     assert len(seen) >= len(FIGURE_SPECS)
+
+
+def test_main_text_figures_with_letters_have_a_main_render_and_a_twin():
+    from dubanevics2026topological.figures.registry import get_spec
+
+    for figure_id in (
+        "published_tree_persistence_metrics",
+        "full_tree_persistence_vertical_histogram",
+        "peak_uncertainty",
+        "bootstrap_codon_entropy",
+    ):
+        spec = get_spec(figure_id)
+        assert spec.render_main is not None, figure_id
+        assert spec.render is not spec.render_main
+    # Figure 1 and the supplementary figures keep stripping their root title.
+    assert get_spec("graph_tree_persistence").render_main is None

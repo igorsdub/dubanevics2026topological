@@ -25,15 +25,14 @@ from typing import Any
 import numpy as np
 import polars as pl
 import rustworkx as rx
-import topographer
 from scipy.stats import rankdata
 from topographer.plotting import make_tree_layout
 
-from ..provenance import upstream_identity
+from ..provenance import bootstrap_identity
 from ..sequence_distances import hamming_distance
 from ..simplification.selected_leaf_simplification import rebuild_split_tree
 from ..stages import project_stage
-from . import ROOT, load_settings, package_source_hashes
+from . import ROOT, load_settings
 from .peak_rank import translate
 from .produce_or_load import (
     Checkpoint,
@@ -451,10 +450,9 @@ def _stage(section: Mapping[str, Any], bootstrap: Any, settings: Mapping[str, An
         STAGE_NAME,
         settings={
             SECTION: dict(section),
-            "bootstrap_checkpoint": upstream_identity(bootstrap.provenance),
+            "bootstrap_checkpoint": bootstrap_identity(bootstrap.provenance),
             DECLARATION_KEY: declaration_identity(configured_declaration(settings)),
             "candidate_selection_source": candidate_selection_source(settings),
-            "topographer_sources": package_source_hashes(topographer),
         },
         code=(
             Path(__file__).resolve(),

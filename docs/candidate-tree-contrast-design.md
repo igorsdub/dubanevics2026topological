@@ -1,6 +1,6 @@
 # Candidate tree contrast design
 
-> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "+ FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
+> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "-FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
 
 ## Purpose
 
@@ -18,7 +18,7 @@ not establish equal fitness.
   the candidate cutoff in `config/analysis.toml` (`[clamped] candidate_functional_threshold`).
 - The BarSeq export written by `just export-papkou` in the barseqfit
   repository: `counts.parquet`, `samples.parquet`, `sequences.parquet`. The
-  folder is named by the environment variable `PAPKOU2023_BARSEQ_EXPORT`
+  folder is named by the environment variable `BARSEQFIT_EXPORT`
   (set in `.env` or the shell; see the README).
 - Settings in `[candidate_tree_contrast]`: `alpha`, `elapsed_time`,
   `time_unit`, `correction = "benjamini_hochberg"`,
@@ -151,7 +151,7 @@ Observations:
   interior at `alpha = 0.05`. Milestone one only acts on the 70 qualifying
   terminal edges.
 
-To run it, set `PAPKOU2023_BARSEQ_EXPORT` in `.env` and run:
+To run it, set `BARSEQFIT_EXPORT` in `.env` and run:
 
 ```
 just candidate-tree-contrast

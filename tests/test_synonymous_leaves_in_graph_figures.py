@@ -21,7 +21,7 @@ from dubanevics2026topological.build.d10_tree_inputs import (
 )
 from dubanevics2026topological.figures import _charts
 from dubanevics2026topological.figures import palette
-from dubanevics2026topological.figures import study_tree_persistence_biology as study
+from dubanevics2026topological.figures import published_tree_persistence_biology as study
 from dubanevics2026topological.figures import tree_persistence_view as view
 
 
@@ -194,9 +194,9 @@ def test_annotated_view_draws_the_synonymous_leaf_green_on_tree_and_diagram(
     labels = [
         layer["mark"]["text"]
         for layer in layers
-        if layer["mark"]["type"] == "text" and layer["mark"]["text"] not in {"▲", "★"}
+        if layer["mark"]["type"] == "text" and layer["mark"]["text"] not in {"▲", "★", "●"}
     ]
-    assert "synonymous leaves" in labels
+    assert any(label.startswith("synonymous") for label in labels)
     assert "valley" not in labels
 
 
@@ -210,5 +210,5 @@ def test_vanilla_view_draws_no_synonymous_leaf(monkeypatch) -> None:
         if layer["mark"].get("color") == palette.SYNONYMOUS_GREEN
     ]
     texts = [layer["mark"].get("text") for layer in layers]
-    assert "synonymous leaves" not in texts
+    assert "synonymous" not in texts
 

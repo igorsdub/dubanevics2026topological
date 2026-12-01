@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 from typing import Any
 
 
@@ -42,7 +41,7 @@ def _functional_threshold_scan(
 
     Not a ``produce_or_load`` stage: a tables-only export like
     ``bootstrap-band-quantile-scan``, written to ``SCAN_DIR`` with ``provenance.json``
-    last. Unsliced: every resample here over ``n_jobs`` workers (``$FITNESSTREE_N_JOBS``,
+    last. Unsliced: every resample here over ``n_jobs`` workers (``$DUBANEVICS2026TOPOLOGICAL_N_JOBS``,
     else ``[functional_threshold_scan] n_jobs``), skipped when a scan matching the
     current settings exists unless ``--force``. ``--slice START STOP --out DIR``
     computes a sub-range into ``DIR``; ``--merge DIR...`` combines slices and finishes.
@@ -155,18 +154,6 @@ def cmd_sequence_growth_rates(
         rates, force=args.force, context=context
     ):
         print(f"Table: {path.relative_to(context.output_root)}")
-    from ..threshold import reference_drift
-
-    cache_dir = Path(context.output_root) / "analysis" / "sequence_growth_rates"
-    table = cache_dir / "growth_rates.parquet"
-    if table.is_file():
-        reference_drift.check_drift(
-            table,
-            label="growth_rates",
-            reference_sha256=reference_drift.reference_hashes()["growth_rates_sha256"],
-            reference_pattern="growth_rates.parquet",
-            report_dir=Path(context.output_root) / "analysis" / "drift_reports",
-        )
     info = rates.diagnostics
     print(
         "Sequence growth rates ready: "

@@ -23,11 +23,10 @@ SPECS = {spec.figure_id: spec for spec in FIGURE_SPECS}
 
 
 def test_the_default_selection_has_every_manuscript_bootstrap_figure() -> None:
-    # The manuscript figures that read the bootstrap are default; the biology figure, the unnumbered
-    # scan and the unnumbered bootstrap tree histogram are not.
+    # The manuscript figures that read the bootstrap are default (the biology figure is Figure 8);
+    # the unnumbered scan and the unnumbered bootstrap tree histogram are not.
     defaults = set(default_selection(SPECS))
     assert BOOTSTRAP_FIGURE_IDS - defaults == {
-        "candidate_tree_bootstrap_biology",
         "bootstrap_band_quantile_scan",
         "bootstrap_tree_histogram",
     }
@@ -39,7 +38,6 @@ def test_with_bootstrap_adds_every_bootstrap_figure_the_band_scans_included() ->
     added = set(extended) - set(defaults)
     assert added == BOOTSTRAP_FIGURE_IDS - set(defaults)
     assert added == {
-        "candidate_tree_bootstrap_biology",
         "bootstrap_band_quantile_scan",
         "bootstrap_tree_histogram",
     }
@@ -82,16 +80,16 @@ def test_the_font_directory_is_registered_when_set(tmp_path, monkeypatch) -> Non
 
     seen: list[str] = []
     monkeypatch.setattr(vl_convert, "register_font_directory", seen.append)
-    monkeypatch.delenv("FITNESSTREE_FONT_DIR", raising=False)
+    monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_FONT_DIR", raising=False)
     assert register_font_directory() is None and seen == []
-    monkeypatch.setenv("FITNESSTREE_FONT_DIR", str(tmp_path))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_FONT_DIR", str(tmp_path))
     assert register_font_directory() == Path(tmp_path).resolve()
     assert seen == [str(Path(tmp_path).resolve())]
 
 
 def test_a_missing_font_directory_raises(tmp_path, monkeypatch) -> None:
-    monkeypatch.setenv("FITNESSTREE_FONT_DIR", str(tmp_path / "absent"))
-    with pytest.raises(FileNotFoundError, match="FITNESSTREE_FONT_DIR"):
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_FONT_DIR", str(tmp_path / "absent"))
+    with pytest.raises(FileNotFoundError, match="DUBANEVICS2026TOPOLOGICAL_FONT_DIR"):
         register_font_directory()
 
 
@@ -161,10 +159,11 @@ def _scan_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **tables:
     monkeypatch.setattr(
         scan,
         "scan_paths",
-        lambda context=None: (tmp_path / "scan.parquet", tmp_path / "survival.parquet"),
+        lambda context=None: (tmp_path / "peaks_by_band_quantile.parquet", tmp_path / "peaks_by_threshold.parquet"),
     )
+    files = {"scan": "peaks_by_band_quantile", "survival": "peaks_by_threshold"}
     for name, data in tables.items():
-        (tmp_path / f"{name}.parquet").write_bytes(data)
+        (tmp_path / f"{files[name]}.parquet").write_bytes(data)
     cached = SimpleNamespace(
         summary={"settings": {"n_replicates": 3, "seed": 1}},
         provenance={"fingerprint": {"config": {"n_replicates": 3, "seed": 1}}},
@@ -227,7 +226,7 @@ def test_exclusions_drop_only_the_named_figures_in_order_and_log_reasons(capsys)
     selection = default_selection(SPECS, with_bootstrap=True, excluded=GUARDED)
     assert selection == tuple(f for f in full if f not in GUARDED)
     err = capsys.readouterr().err
-    assert "Skipping candidate_tree_bootstrap_biology from --with-bootstrap: guard reason a" in err
+    assert "Skipping candidate_tree_bootstrap_biology from the default figures: guard reason a" in err
     assert "Skipping bootstrap_tree_histogram from --with-bootstrap: guard reason b" in err
     assert default_selection(SPECS, excluded=GUARDED) == tuple(
         f for f in default_selection(SPECS) if f not in GUARDED

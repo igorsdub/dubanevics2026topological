@@ -24,7 +24,9 @@ def peak_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     source = root / "src/dubanevics2026topological/figures/__init__.py"
     source.parent.mkdir(parents=True)
     source.write_text("# figure source\n", encoding="utf-8")
-    (source.parent / "peak_uncertainty.py").write_text("# renderer\n", encoding="utf-8")
+    peak_spec = next(item for item in registry.FIGURE_SPECS if item.figure_id == build.PEAK_FIGURE_ID)
+    for name in registry.renderer_files(peak_spec):
+        (source.parent / name).write_text("# renderer\n", encoding="utf-8")
     composer = root / "src/dubanevics2026topological/analysis/pooled_scatter.py"
     composer.parent.mkdir(parents=True)
     composer.write_text("# composer\n", encoding="utf-8")
@@ -373,9 +375,9 @@ def test_the_legacy_pooled_scatter_loader_still_reads_the_pooled_write_root(
     from dubanevics2026topological.figures.registry import _compose_peak_uncertainty
 
     fdr_root = tmp_path / "arbitrary-science-root"
-    monkeypatch.setenv("FITNESSTREE_FDR_POOLED_ROOT", str(fdr_root))
-    monkeypatch.setenv("FITNESSTREE_ANALYSIS_VARIANT", "unrelated")
-    monkeypatch.setenv("FITNESSTREE_OUTPUT_ROOT", str(tmp_path / "unrelated"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT", str(fdr_root))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "unrelated")
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", str(tmp_path / "unrelated"))
     monkeypatch.setattr(build, "load_inputs", lambda *args, **kwargs: {})
     vanilla = SimpleNamespace(manifest=SimpleNamespace(scientific_id_sha256="a" * 64))
     # Equal product identities are legitimate when authenticated checkpoint bytes match.
@@ -422,8 +424,8 @@ def test_the_legacy_pooled_scatter_loader_still_reads_the_pooled_write_root(
     assert seen["variant"] == "threshold=reflected_fdr=by_q=0.05"
     assert seen["fingerprint"] == "expected-fingerprint"
     assert seen["raw_data_dir"] == (tmp_path / "raw").resolve()
-    assert os.environ["FITNESSTREE_ANALYSIS_VARIANT"] == "unrelated"
-    assert os.environ["FITNESSTREE_OUTPUT_ROOT"] == str(tmp_path / "unrelated")
+    assert os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"] == "unrelated"
+    assert os.environ["DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"] == str(tmp_path / "unrelated")
     assert loaded["saved_figure_inputs"]["fdr_peak_checkpoint_fingerprint"] == "expected-fingerprint"
     # The shipped spec asks for the four variant panels, not these two products.
     from dubanevics2026topological.results import MissingProductError
@@ -438,10 +440,10 @@ def test_fdr_route_rejects_wrong_root_with_build_instruction(monkeypatch, tmp_pa
 
     wrong = tmp_path / "variants/fdr_by_q0.05_papkou_original"
     if root_source == "explicit":
-        monkeypatch.setenv("FITNESSTREE_FDR_POOLED_ROOT", str(wrong))
+        monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT", str(wrong))
     else:
-        monkeypatch.delenv("FITNESSTREE_FDR_POOLED_ROOT", raising=False)
-        monkeypatch.setenv("FITNESSTREE_OUTPUT_ROOT", str(wrong))
+        monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT", raising=False)
+        monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", str(wrong))
     monkeypatch.setattr(build, "load_inputs", lambda *args, **kwargs: {})
     monkeypatch.setattr(
         "dubanevics2026topological.analysis.peak_uncertainty._fingerprint",

@@ -1,6 +1,6 @@
 # Peak-pair distance analysis
 
-> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "+ FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
+> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "-FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
 
 Status: implemented (stage and figures; see `docs/figure-inventory.md`); glossary terms still proposed. Descriptive analysis; no ADR (reversible, captured here and in `GLOSSARY.md`).
 
@@ -36,9 +36,13 @@ Each of heatmaps 1 and 2 shares one scale across its two triangles (discrete pal
 
 ### `peak_pair_direct_via_saddle_scatter`
 
-One row of three square panels: nucleotide Hamming distance, amino-acid Hamming distance and fitness distance. In each, x is the direct distance and y the distance via the saddle, with a dashed `y = x` baseline. Hamming distances are integers, so each occupied (direct, via) cell is one fixed-size circle shaded in grey on a logarithmic scale of the pair count (legend ticks 1, 10, 100, those up to the largest cell count). Fitness is continuous, so each pair is a filled, semi-transparent point. Axes are padded by 5%, carry identical ticks on x and y, and have no grid.
+One row of three square panels: nucleotide Hamming distance, amino-acid Hamming distance and fitness distance. In each, x is the direct distance and y the distance via the saddle, with a dashed `y = x` baseline. Hamming distances are integers, so each occupied (direct, via) cell is one dark-grey square whose area is proportional to the number of pairs in the cell (one linear area scale shared by the two Hamming panels; a compact size legend of three reference counts stands in the lower right of the first panel, where via ≥ direct leaves the corner empty). Fitness is continuous, so each pair is an open, slightly transparent circle (outline only). Axes are padded by 5%, carry identical ticks on x and y, and have no grid.
 
 Each panel is descriptive only. Its subtitle gives "Pairs on the diagonal: n of N (p%)" and "Mean / median excess" (via saddle minus direct). No Spearman ρ or p-value is reported: via ≥ direct by construction, so independence is not a meaningful null; the figure reports how far pairs sit above the diagonal instead. For fitness the excess is 2 × (lower peak − saddle). The fitness excess is strictly positive because every Band-simplified peak sits strictly above its common saddle, so the fitness diagonal fraction is 0.
+
+### `peak_pair_distances_combined` (Supplementary S15)
+
+Three rows of three panels, top to bottom. Row 1 is the three heat maps of `peak_pair_matrices`, drawn by the same helper. Row 2 is the three panels of `peak_pair_direct_via_saddle_scatter`, drawn by the same helper. Row 3 is a histogram under each row-2 panel of via saddle minus direct for that quantity (nucleotide Hamming, amino-acid Hamming, fitness) over all pairs: integer bars for the Hamming distances, equal-width bins from 0 for fitness, the number of pairs on y, neutral grey bars. This shows how far above the direct distance the via-saddle path lies without a correlation or a test, in the same descriptive spirit as the row-2 subtitles. The Hamming-against-fitness scatter that the first version of S15 stacked here is not part of it (the figure stays available as an opt-in). The row-2 and row-3 plots are as wide as a heat map and the left axes share one minimum extent so the rows read as columns; Vega-Lite aligns concatenated rows only approximately.
 
 ### `peak_pair_hamming_fitness_scatter`
 
@@ -57,7 +61,7 @@ For the direct, via-saddle and difference matrices, for each of nucleotide and a
 ## Settings
 
 - `config/analysis.toml`, table `[peak_pair_distances]`: tree = band, Mantel permutations 9999, seed.
-- `config/figures.toml`, tables `[figures.peak_pair_matrices]`, `[figures.peak_pair_hamming_fitness_scatter]` and `[figures.peak_pair_direct_via_saddle_scatter]`: label mode, palettes, jitter, marker sizes and count greys.
+- `config/figures.toml`, tables `[figures.peak_pair_matrices]`, `[figures.peak_pair_hamming_fitness_scatter]`, `[figures.peak_pair_direct_via_saddle_scatter]` and `[figures.peak_pair_distances_combined]` (Supplementary S15, heat maps, direct against via saddle and histograms as three rows; sub-tables `matrices` and `direct_via_saddle`, the latter also holding the histogram keys): label mode, palettes, jitter, square size range and colour, outline width and histogram bins.
 
 ## Work order
 

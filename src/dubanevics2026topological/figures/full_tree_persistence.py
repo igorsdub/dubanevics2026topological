@@ -7,7 +7,7 @@ down) under its marginal death histogram with the median marked.
 
 Both figures draw a grey noise square (data minimum to the median-reflected
 threshold on both axes) at the very back of the diagram, and the diagram key's stop
-entry reads "≥1 stop codon".
+entry reads "≥1 stop (n)".
 
 The ``full_tree_persistence_vertical_histogram`` variant turns the histogram
 vertical and puts it leftmost (histogram | tree | diagram). The histogram owns the
@@ -58,11 +58,12 @@ from ._charts import (
     synonymous_valley_sequences,
     tree_figure,
     tree_marker_size,
+    draws_wild_type_star,
     wild_type_identities,
 )
 from ._top_histogram import count_axis_limit, top_histogram_settings
 from .component_persistence import descending_component_pairs
-from .labels import TOPOGRAPHER_THRESHOLD
+from ..labels import TOPOGRAPHER_THRESHOLD
 from .palette import (
     BAND_GREY,
     COUNT_BLACK,
@@ -85,8 +86,9 @@ VERTICAL_FIGURE_ID = "full_tree_persistence_vertical_histogram"
 MEDIAN_DASH = [1.0, 3.0]
 # Marginal histogram bins: the tree-histogram figures' 200, so the bars match.
 HISTOGRAM_BINS = 200
-# The diagram key's stop entry covers peaks and valleys; the tree key keeps its own label.
-DIAGRAM_STOP_LABEL = "≥1 stop codon"
+# The diagram key's synonymous and stop entries count peaks and valleys as ``(P / V)`` where the
+# diagram draws valleys (the full-graph figures); the tree key keeps its own label.
+DIAGRAM_STOP_LABEL = "≥1 stop"
 
 
 def median_reflected_cutoff(rule: str, declaration: Mapping[str, Any]) -> bool:
@@ -117,7 +119,11 @@ def build_full_tree_persistence_figure(
 
 
 def build_full_tree_persistence_vertical_histogram_figure(
-    payload: dict[str, Any], settings: dict[str, Any], variant: str
+    payload: dict[str, Any],
+    settings: dict[str, Any],
+    variant: str,
+    *,
+    headings: bool = True,
 ) -> Any:
     """The alternative layout: vertical histogram | tree | persistence diagram.
 
@@ -127,8 +133,13 @@ def build_full_tree_persistence_vertical_histogram_figure(
     The shared fitness axis carries ticks at the median-reflected threshold and the
     minimum fitness, and the diagram has a grey square from the minimum to the
     threshold on both axes behind its points (the noise region).
+
+    ``headings=True`` (the titled twin) carries the root title and subtitle;
+    ``headings=False`` (the main render) has neither. A single row, so no panel letters.
     """
-    return _build_figure(payload, settings, variant, slide=None, vertical=True)
+    return _build_figure(
+        payload, settings, variant, slide=None, vertical=True, headings=headings
+    )
 
 
 def _figure_settings(settings: dict[str, Any], vertical: bool) -> dict[str, Any]:
@@ -213,6 +224,7 @@ def _build_figure(
     *,
     slide: dict[str, Any] | None,
     vertical: bool,
+    headings: bool = True,
 ) -> Any:
     if variant not in {"vanilla", "annotated"}:
         raise ValueError("variant must be 'vanilla' or 'annotated'.")
@@ -278,6 +290,10 @@ def _build_figure(
             )
         tree_overlays.append(_median_rule(median, None, appearance, on_tree=True))
 
+    # Figure 5's main render (annotated, vertical, no headings) keys the wild type under
+    # the tree, where the star is drawn, and not in the diagram's key; the titled twin's
+    # merged diagram key keeps its wild-type entry.
+    main_key = vertical and annotated and not headings
     # Stop markers follow [rendering] stop_codon_tree_node_kinds (peaks and valleys
     # by default), applied by the shared stop-marker layer.
     tree = tree_figure(
@@ -285,9 +301,31 @@ def _build_figure(
         tree_analysis,
         analysis,
         figure_settings,
-        {**rendering, **figure_settings},
+        {
+            **rendering,
+            **figure_settings,
+            # The main render's wild-type key under the tree is set in the diagram
+            # legend's font (and glyph) size: the threshold caption's.
+            **(
+                {
+                    "annotation_legend_font_size": int(
+                        figure_settings.get("persistence", {}).get(
+                            "median_label_font_size", 11
+                        )
+                    )
+                }
+                if main_key
+                else {}
+            ),
+        },
         branch_domain,
         annotated=annotated,
+        # The annotated Figure 5 has one key, in the diagram, naming the stop codon and
+        # the wild type: the tree draws neither its own key nor the "WT" text.
+        annotation_key=not (vertical and annotated) or main_key,
+        # The main render's tree key names the wild type only; its diagram key names the rest.
+        key_stop_codon=not main_key,
+        wild_type_label=False if (vertical and annotated) else None,
         coloring=(slide or {}).get("coloring", "count"),
         overlays=tree_overlays,
     )
@@ -303,6 +341,8 @@ def _build_figure(
         configured_declaration(settings),
         annotated=annotated,
         wild_type=wild_type_identities(tree_analysis),
+        wild_type_star=draws_wild_type_star(tree_analysis),
+        wild_type_key_in_diagram=not main_key,
         threshold_diagnostics=diagnostics,
         rule_style=settings["figures"]["figures"]["graph_tree_persistence"],
         branch_counts={
@@ -331,8 +371,12 @@ def _build_figure(
         # included, so the "WT" label left of the tree's plot area would leave a blank
         # band between the histogram and the tree. A negative spacing on that seam alone
         # lets the label overlap the histogram's empty right edge instead; Vega stops at
-        # the histogram's own bounds (its "0" tick label), a few px from the bars.
-        overlap = int(appearance.get("tree_left_overlap_px", 0))
+        # the histogram's own bounds (its "0" tick label), a few px from the bars. The
+        # annotated figure draws no such label (the key names the wild type), so its
+        # seam stays flush.
+        overlap = (
+            0 if annotated else int(appearance.get("tree_left_overlap_px", 0))
+        )
         left = alt.hconcat(histogram, tree, spacing=panel_gap - overlap).resolve_scale(
             x="independent", color="independent"
         )
@@ -352,7 +396,7 @@ def _build_figure(
     # Fitness alignment relies on the explicit shared domain that
     # publication_scalar_scales applies; each panel is a vconcat, so a
     # shared y resolve on this outer concat would have no effect.
-    if slide is None:
+    if slide is None and headings:
         chart = chart.properties(
             title=alt.TitleParams(
                 text="Full graph",
@@ -722,6 +766,8 @@ def _persistence_panel(
     *,
     annotated: bool,
     wild_type: frozenset[str] = frozenset(),
+    wild_type_star: bool = False,
+    wild_type_key_in_diagram: bool = True,
     threshold_diagnostics: dict[str, Any] | None = None,
     branch_counts: Mapping[str, int] | None = None,
     branch_domain: tuple[float, float] = (1.0, 1.001),
@@ -1082,7 +1128,8 @@ def _persistence_panel(
     # figure draws the square whenever the cutoff is the median-reflected one (the
     # noise band is not drawn under the mixture and other cutoffs, see GLOSSARY).
     back = [square] if vertical or draw_noise_band else []
-    layers = [*back, guide, diagonal]
+    # Layer order: background fill (the noise square), the diagonal, then rules and markers.
+    layers = [*back, diagonal, guide]
     if vertical:
         # The diagram's own horizontal median rule in place of the vertical one, the
         # dashed median-reflected threshold rule, and both values written at the left
@@ -1091,6 +1138,7 @@ def _persistence_panel(
         # unbroken from the tree; the vertical median rule is the diagram's own.
         layers = [
             square,
+            diagonal,
             guide,
             _median_rule(
                 median,
@@ -1098,7 +1146,6 @@ def _persistence_panel(
                 appearance,
                 label_values=[reflected_cutoff],
             ),
-            diagonal,
             *_threshold_rule_layers(
                 reflected_cutoff,
                 appearance,
@@ -1123,9 +1170,10 @@ def _persistence_panel(
             )
         )
     # The key sits inside the diagram, bottom right, one entry per line. In the vertical
-    # variant it straddles the dotted median rule on the right of the point cloud: peak
-    # and valley just above the rule, the other entries just below it, in the font size
-    # of the threshold caption and with no backing box.
+    # variant it straddles the dotted median rule on the right of the point cloud: peaks
+    # and valley just above the rule, synonymous and stop just below it, so the rule
+    # passes through the gap between the pairs and touches no text. It is written in the
+    # font size of the threshold caption, with no backing box.
     legend_rendering = {**rendering, **appearance}
     around = None
     has_valleys = not valley_table.is_empty()
@@ -1142,13 +1190,32 @@ def _persistence_panel(
             height,
             legend_rendering,
             valley=has_valleys,
-            wild_type=not wild_rows.is_empty(),
+            # The merged key of Figure 5 (annotated, vertical) names the wild type
+            # whenever the tree draws its star, a diagram peak or not.
+            wild_type=(
+                (wild_type_star and wild_type_key_in_diagram)
+                if vertical and annotated
+                else not wild_rows.is_empty()
+            ),
             stop_codon=annotated,
             synonymous=not (peak_teal.is_empty() and valley_syn.is_empty()),
             peak_color=gray,
             stop_label=DIAGRAM_STOP_LABEL,
             encoded=annotated,
             around=around,
+            # The merged key counts the markers drawn: every peak and valley; the
+            # synonymous and stop entries give peaks then valleys ``(P / V)`` (the
+            # teal ▼ drawn, the valleys carrying a stop cross).
+            counts={
+                "peak": peak_grey.height + peak_teal.height + wild_rows.height,
+                "valley": valley_grey.height + valley_syn.height,
+                "synonymous": (peak_teal.height, valley_syn.height)
+                if has_valleys
+                else peak_teal.height,
+                "stop_codon": (stop_rows.height, valley_stop_rows.height)
+                if has_valleys
+                else stop_rows.height,
+            },
         )
     )
     scatter = alt.layer(*layers).properties(width=width, height=height)

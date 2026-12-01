@@ -56,6 +56,10 @@ def _walk(value: Any):
             yield from _walk(child)
 
 
+# The count colour bar prints the vertex count as this bold title.
+COUNT_BAR_TITLE = "Sequences"
+
+
 def outcome_key(node: Any) -> tuple[str | None, list[tuple[str, str, bool]]]:
     """Read the pixel-positioned outcome key in a tree panel's Vega-Lite spec.
 
@@ -81,6 +85,8 @@ def outcome_key(node: Any) -> tuple[str | None, list[tuple[str, str, bool]]]:
     ):
         mark = item["mark"]
         if mark.get("fontWeight") == "bold":
+            if mark["text"] == COUNT_BAR_TITLE:  # the (bold) count colour bar's title
+                continue
             title = mark["text"]
         elif mark["y"] in points:
             point = points[mark["y"]]

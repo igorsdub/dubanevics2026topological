@@ -4,7 +4,7 @@ Tests for:
 1. serializer round trip (serialize_run_context <-> parse_run_context)
 2. relocation invariance of paths and scientific identities
 3. no whole-context hashing (D19)
-4. no_draw polarity (FITNESSTREE_BOOTSTRAP_NO_DRAW semantics)
+4. no_draw polarity (DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW semantics)
 5. context in job.json outside identity
 6. context isolation across multiple executions in the same process
 """
@@ -113,7 +113,7 @@ def test_serializer_round_trip(tmp_path: Path) -> None:
 def test_serializer_overrides_ambient_no_draw(tmp_path: Path) -> None:
     ctx = RunContext(root=tmp_path, no_draw_allowed=False, env={})
     restored = parse_run_context(
-        serialize_run_context(ctx), env={"FITNESSTREE_BOOTSTRAP_NO_DRAW": "1"}
+        serialize_run_context(ctx), env={"DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW": "1"}
     )
     assert restored.no_draw_allowed is False
 
@@ -211,7 +211,7 @@ def test_no_whole_context_hashing() -> None:
 
 
 def test_no_draw_polarity() -> None:
-    """no_draw polarity preserves FITNESSTREE_BOOTSTRAP_NO_DRAW semantics."""
+    """no_draw polarity preserves DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW semantics."""
     from dubanevics2026topological.simplification.bootstrap_chunks import (
         no_draw_requested,
     )
@@ -220,7 +220,7 @@ def test_no_draw_polarity() -> None:
     ctx_false = RunContext(no_draw_allowed=False)
     assert ctx_false.no_draw_allowed is False
     assert no_draw_requested(context=ctx_false) is False
-    assert ctx_false.env_vars()["FITNESSTREE_BOOTSTRAP_NO_DRAW"] == "0"
+    assert ctx_false.env_vars()["DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW"] == "0"
     flags_false = serialize_run_context(ctx_false)
     assert "--no-draw" not in flags_false
     reconstructed_false = parse_run_context(flags_false)
@@ -230,7 +230,7 @@ def test_no_draw_polarity() -> None:
     ctx_true = RunContext(no_draw_allowed=True)
     assert ctx_true.no_draw_allowed is True
     assert no_draw_requested(context=ctx_true) is True
-    assert ctx_true.env_vars()["FITNESSTREE_BOOTSTRAP_NO_DRAW"] == "1"
+    assert ctx_true.env_vars()["DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW"] == "1"
     flags_true = serialize_run_context(ctx_true)
     assert "--no-draw" in flags_true
     reconstructed_true = parse_run_context(flags_true)
@@ -387,7 +387,7 @@ def test_processed_root_defaults_to_data_processed(tmp_path):
 
 def test_processed_root_from_env_flag_and_argument(tmp_path):
     from_env = RunContext(
-        root=tmp_path, env={"FITNESSTREE_PROCESSED_ROOT": "elsewhere"}
+        root=tmp_path, env={"DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT": "elsewhere"}
     )
     assert from_env.processed_root == (tmp_path / "elsewhere").resolve()
     explicit = RunContext(root=tmp_path, processed_root="p", env={})
@@ -396,7 +396,7 @@ def test_processed_root_from_env_flag_and_argument(tmp_path):
         ["--processed-root", "flagged"], root=tmp_path, env={}
     )
     assert parsed.processed_root == (tmp_path / "flagged").resolve()
-    assert explicit.env_vars()["FITNESSTREE_PROCESSED_ROOT"] == str(
+    assert explicit.env_vars()["DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT"] == str(
         explicit.processed_root
     )
     assert explicit.to_dict()["processed_root"] == "p"

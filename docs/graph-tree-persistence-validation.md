@@ -42,10 +42,9 @@ Automated tests check:
   derived from `MergeTree.persistence()` pairs: pair kind (`ordinary` for the
   lower peak, `extended` for the global peak, Topographer's label for the global maximum's pair closed at the global minimum; ordinary H0 by this project's convention), birth and death sample
   identities, and inclusive death at the saddle and at `0`.
-- Per-column filled and hollow marker counts and names (ADR 0012): the peak
-  appearing at a stage is the only hollow one, drawn in its own lineage colour;
-  closed markers in `persistence_dead_color`, alive markers in lineage colors,
-  and the filled survivor paired with the global minimum in the last column.
+- Per-column Persistence point counts (0, 0, 1, 2): only dead pairs are drawn,
+  each with the shape, colour and size of its Tree peak marker, the survivor
+  paired with the global minimum joining in the last column.
 - Every marker outlined in a darker shade of its own fill colour, the threshold
   drawn as a dashed rule on the Tree and Persistence rows, and no tick marks or
   tick numbers on any axis (titles `Fitness`, `Fitness at death`, `Fitness at birth`).

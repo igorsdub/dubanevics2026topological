@@ -26,14 +26,18 @@ from pathlib import Path
 from typing import Any
 
 from ..analysis.describe import SUMMARY_COLUMNS, TREE_LEVEL_METRICS
-from ..figures.labels import FULL, PAPKOU, TOPOGRAPHER_FDR
+from ..labels import FULL, PAPKOU, TOPOGRAPHER_FDR
 from ..results import RunContext
+from .graph_summary import SUMMARY_DISPLAY
 from .landscape_summary_table import load_summary_columns, tree_level_only
+from .sidecar import write_sidecar
 
 Loader = Callable[[str, str], Any]
 
 # Manuscript display names → landscape-summary source column. The source strings are the
-# saved products' identity names and do not change; only the display names are new.
+# saved products' identity names and do not change; only the display names are new. A
+# sidecar prints the source as its display label (``SUMMARY_DISPLAY``), never the
+# identity name, so the printed value does not depend on the saved product.
 TABLE1_COLUMNS: tuple[tuple[str, str], ...] = (
     (FULL, "Full (nominal)"),
     (PAPKOU, "Published (point-estimate nominal)"),
@@ -87,10 +91,10 @@ PRESENTATION_TABLES: tuple[PresentationTable, ...] = (
         columns=TABLE1_COLUMNS,
         note=(
             "Supplementary table S1. Full, Papkou and "
-            "Topographer + FDR graphs. Threshold, counts and fitness "
+            "Topographer-FDR graphs. Threshold, counts and fitness "
             "summaries come from the pinned landscape_summary products. Full "
             "valley count comes from the manuscript quantity registry. Papkou "
-            "and Topographer + FDR valley counts are unavailable: no authenticated "
+            "and Topographer-FDR valley counts are unavailable: no authenticated "
             "per-selection valley product exists. A blank Full valley count means "
             "its registry is absent."
         ),
@@ -116,7 +120,7 @@ PRESENTATION_TABLES: tuple[PresentationTable, ...] = (
         columns=PUBLISHED_SIMPLIFICATION_COLUMNS,
         note=(
             "Supplementary. Papkou graph at three stages: point-estimate "
-            "Nominal, Papkou + FDR (nominal q = 0.05), and the band-simplified "
+            "Nominal, Papkou-FDR (nominal q = 0.05), and the band-simplified "
             "Bootstrap tree. Bootstrap reports tree-level rows only; its graph-level "
             "cells are an em dash because that graph is the FDR column's (checked "
             "equal before blanking)."
@@ -241,12 +245,12 @@ def view_identity(
     products: Mapping[str, Mapping[str, str]],
     mapping: Sequence[tuple[str, str]],
 ) -> str:
-    """Digest over the source scientific ids of one presentation view."""
+    """Digest over the source identities and scientific ids of one presentation view.
+
+    Display wording is not hashed: a label rename must not change the identity.
+    """
     payload = json.dumps(
-        [
-            [display, source, products[source]["scientific_id_sha256"]]
-            for display, source in mapping
-        ]
+        [[source, products[source]["scientific_id_sha256"]] for _, source in mapping]
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -284,59 +288,55 @@ def export_presentation_tables(
             percent_decimals=percent_decimals,
         )
         sidecar = directory / f"{dataset}_{table.stem}.json"
-        sidecar.write_text(
-            json.dumps(
-                {
-                    "schema": SIDECAR_SCHEMA,
-                    "stem": table.stem,
-                    "section": table.section,
-                    "title": table.title,
-                    "table_identity_sha256": (
-                        hashlib.sha256(
-                            json.dumps(
-                                [view_identity(products, table.columns), valley_source],
-                                separators=(",", ":"),
-                            ).encode("utf-8")
-                        ).hexdigest()
-                        if table.columns == TABLE1_COLUMNS
-                        else view_identity(products, table.columns)
-                    ),
-                    "columns": [
-                        {
-                            "display": display,
-                            "source": source,
-                            **products[source],
+        write_sidecar(
+            sidecar,
+            {
+                "schema": SIDECAR_SCHEMA,
+                "stem": table.stem,
+                "section": table.section,
+                "title": table.title,
+                "table_identity_sha256": (
+                    hashlib.sha256(
+                        json.dumps(
+                            [view_identity(products, table.columns), valley_source],
+                            separators=(",", ":"),
+                        ).encode("utf-8")
+                    ).hexdigest()
+                    if table.columns == TABLE1_COLUMNS
+                    else view_identity(products, table.columns)
+                ),
+                "columns": [
+                    {
+                        "display": display,
+                        "source": SUMMARY_DISPLAY[source],
+                        **products[source],
+                    }
+                    for display, source in table.columns
+                ],
+                "tree_level_metrics": sorted(TREE_LEVEL_METRICS),
+                "metrics": list(next(iter(view.values()))),
+                **(
+                    {
+                        "valley_source": {
+                            "key": "full_graph.persistence.valley_count",
+                            "registry_fingerprint": valley_source[1]
+                            if valley_source
+                            else None,
+                            "gaps": {
+                                **(
+                                    {"Full": "Current manuscript registry absent."}
+                                    if valley_source is None
+                                    else {}
+                                ),
+                                PAPKOU: "No authenticated per-selection valley product.",
+                                TOPOGRAPHER_FDR: "No authenticated per-selection valley product.",
+                            },
                         }
-                        for display, source in table.columns
-                    ],
-                    "tree_level_metrics": sorted(TREE_LEVEL_METRICS),
-                    "metrics": list(next(iter(view.values()))),
-                    **(
-                        {
-                            "valley_source": {
-                                "key": "full_graph.persistence.valley_count",
-                                "registry_fingerprint": valley_source[1]
-                                if valley_source
-                                else None,
-                                "gaps": {
-                                    **(
-                                        {"Full": "Current manuscript registry absent."}
-                                        if valley_source is None
-                                        else {}
-                                    ),
-                                    PAPKOU: "No authenticated per-selection valley product.",
-                                    TOPOGRAPHER_FDR: "No authenticated per-selection valley product.",
-                                },
-                            }
-                        }
-                        if table.columns == TABLE1_COLUMNS
-                        else {}
-                    ),
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
+                    }
+                    if table.columns == TABLE1_COLUMNS
+                    else {}
+                ),
+            },
         )
         written.extend([*paths, sidecar])
     return written

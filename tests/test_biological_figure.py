@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from xml.etree import ElementTree
 
+import re
 import altair as alt
 import polars as pl
 import pytest
@@ -10,7 +11,7 @@ import vl_convert as vlc
 from _figure_labels import SENTINEL, label_quantities
 
 from dubanevics2026topological.figures import (
-    study_tree_persistence_biology as biology_module,
+    published_tree_persistence_biology as biology_module,
 )
 from dubanevics2026topological.figures.registry import get_spec, render_payload
 
@@ -148,7 +149,7 @@ def test_biology_figure_uses_maximum_only_overlays_and_no_count_legend(monkeypat
         "figures": {
             "rendering": {},
             "figures": {
-                "study_tree_persistence_biology": {
+                "published_tree_persistence_biology": {
                     "font_size": 19,
                     "stop_codon_tree_size": 21,
                     "stop_codon_color": "#a50f15",
@@ -160,7 +161,7 @@ def test_biology_figure_uses_maximum_only_overlays_and_no_count_legend(monkeypat
     }
     quantities = label_quantities()
     spec = (
-        get_spec("study_tree_persistence_biology")
+        get_spec("published_tree_persistence_biology")
         .render(
             {
                 "comparison": payload,
@@ -294,9 +295,15 @@ def test_biology_figure_uses_maximum_only_overlays_and_no_count_legend(monkeypat
     )
     assert branch_layer["mark"]["color"] == "#1b9e77"
     assert branch_layer["mark"]["opacity"] == 1.0
-    wild_type_layer = bottom_tree["layer"][-2]
+    # The tree key has a wild-type entry: the star is the last layer, with no "WT" text.
+    wild_type_layer = bottom_tree["layer"][-1]
     assert wild_type_layer["mark"]["shape"].startswith("M")
     assert wild_type_layer["mark"]["color"] == "#d62728"
+    assert not [
+        layer
+        for layer in bottom_tree["layer"]
+        if layer.get("encoding", {}).get("text", {}).get("field") == "marker_label"
+    ]
 
     # No legend row below either diagram: the diagrams are layered charts and the
     # key is drawn inside them.
@@ -307,19 +314,19 @@ def test_biology_figure_uses_maximum_only_overlays_and_no_count_legend(monkeypat
             layer["mark"]["text"]
             for layer in panel["layer"]
             if layer.get("mark", {}).get("type") == "text"
-            and layer["mark"]["text"] not in {"▲", "▽", "★"}
+            and layer["mark"]["text"] not in {"▲", "▽", "★", "●"}
         ]
 
     # Stop row: peak, stop codon (never a valley). Synonymous row: synonymous leaves only.
-    assert keyed_labels(top_persistence) == ["peak", "Stop codon containing peaks"]
-    assert keyed_labels(bottom_persistence) == ["synonymous leaves"]
+    assert keyed_labels(top_persistence) == ["peaks (3)", "≥1 stop (1)"]
+    assert keyed_labels(bottom_persistence) == ["synonymous (1)"]
     key_glyphs = [
         (layer["mark"]["text"], layer["mark"]["color"])
         for layer in bottom_persistence["layer"]
         if layer.get("mark", {}).get("type") == "text"
-        and layer["mark"]["text"] == "▲"
+        and layer["mark"]["text"] == "●"
     ]
-    assert key_glyphs == [("▲", "#1b9e77")]  # green
+    assert key_glyphs == [("●", "#1b9e77")]  # a green circle
 
     def points(panel):
         return [
@@ -369,20 +376,21 @@ def test_biology_figure_uses_maximum_only_overlays_and_no_count_legend(monkeypat
     # the stop row.
     def tree_key(tree):
         return {
-            item["mark"]["text"]
+            re.sub(r" \(\d+\)$", "", str(item["mark"]["text"]))
             for item in _walk(tree)
             if isinstance(item.get("mark"), dict)
-            and item["mark"].get("text") in {"Wild type", "Stop codon containing peaks"}
+            and re.sub(r" \(\d+\)$", "", str(item["mark"].get("text")))
+            in {"Wild type", "≥1 stop"}
         }
 
-    assert tree_key(top_tree) == {"Wild type", "Stop codon containing peaks"}
+    assert tree_key(top_tree) == {"Wild type", "≥1 stop"}
     assert tree_key(bottom_tree) == {"Wild type"}
 
 
 def test_direct_biology_vanilla_rejected_before_analysis_access():
     with pytest.raises(ValueError, match="canonical annotated"):
         render_payload(
-            get_spec("study_tree_persistence_biology"), None, {}, "vanilla"
+            get_spec("published_tree_persistence_biology"), None, {}, "vanilla"
         )
 
 

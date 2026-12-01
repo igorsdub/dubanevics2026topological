@@ -206,7 +206,7 @@ def build_fitness_vs_pooled_se_figure(
         title=PUBLISHED_TITLE,
         subtitle=(
             "Published fitness m and standard error m_se, "
-            f"{count_label_text(theirs.height)} genotypes"
+            f"{count_label_text(theirs.height)} sequences"
         ),
         wild_type=None,
         appearance=appearance,
@@ -219,7 +219,7 @@ def build_fitness_vs_pooled_se_figure(
         title=OURS_TITLE,
         subtitle=(
             "Fitted s and pooled SE, "
-            f"{count_label_text(ours.height - 1)} genotypes and the wild type"
+            f"{count_label_text(ours.height - 1)} sequences and the wild type"
         ),
         wild_type=wild_type,
         appearance=appearance,

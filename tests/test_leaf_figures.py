@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import math
 import tomllib
 from pathlib import Path
@@ -477,9 +478,14 @@ def test_persistence_draws_the_diagonal_and_marks_the_global_pair(figure_id) -> 
         layer["mark"]
         for layer in spec["layer"]
         if layer["mark"]["type"] == "text"
-        and layer["mark"].get("text") in {"peak", "valley", "Stop codon containing peaks", "wild type"}
+        and re.sub(r" \(\d+\)$", "", str(layer["mark"].get("text")))
+        in {"peaks", "valley", "Stop codon containing peaks", "wild type"}
     ]
-    assert [mark["text"] for mark in entries] == ["peak", "Stop codon containing peaks", "wild type"]
+    assert [re.sub(r" \(\d+\)$", "", mark["text"]) for mark in entries] == [
+        "peaks",
+        "Stop codon containing peaks",
+        "wild type",
+    ]
     ys = [mark["y"] for mark in entries]
     assert ys == sorted(ys) and ys[-1] <= spec["height"]
     assert all(mark["x"] > spec["width"] / 10 for mark in entries)  # long stop label
@@ -845,7 +851,7 @@ def test_each_by_panel_is_its_own_figure(figure_id) -> None:
         _four_payload(), _four_settings(), figure_id
     ).to_dict()
     graph = "Papkou" if figure_id.startswith("published") else "Topographer"
-    assert spec["title"]["text"] == f"{graph} + FDR: sequences of every leaf"
+    assert spec["title"]["text"] == f"{graph}-FDR: sequences of every leaf"
     assert spec["title"]["subtitle"][0] == "FDR: BY, q = 0.05"
     assert spec["title"]["subtitle"][1] == "4 leaves · 7 sequences in hills"
     assert len(spec["vconcat"]) == 2

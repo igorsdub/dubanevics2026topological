@@ -22,7 +22,7 @@ LEGACY_OUTPUT_PATHS = {
         "ROOT / 'output/previews'",
     },
     "notebooks/graph_tree_persistence.py": {"ROOT / 'output/figures'"},
-    "notebooks/papkou2023_study_tree_persistence_metrics.py": {
+    "notebooks/papkou2023_published_tree_persistence_metrics.py": {
         "ROOT / 'output'",
         "ROOT / 'output/previews'",
     },
@@ -30,7 +30,7 @@ LEGACY_OUTPUT_PATHS = {
         "ROOT / 'output'",
         "ROOT / 'output/previews'",
     },
-    "notebooks/papkou2023_study_tree_persistence_biology.py": {
+    "notebooks/papkou2023_published_tree_persistence_biology.py": {
         "ROOT / 'output'",
         "ROOT / 'output/previews'",
     },
@@ -53,8 +53,8 @@ LEGACY_SCIENCE_CALLS = {
     ("registry.py", "_compose_bootstrap_codon", "compute_entropy_sweeps"),
     ("_leaf_data.py", "leaf_tables", "describe"),
     (
-        "study_tree_persistence_biology.py",
-        "build_study_tree_persistence_biology_figure",
+        "published_tree_persistence_biology.py",
+        "build_published_tree_persistence_biology_figure",
         "describe",
     ),
 }

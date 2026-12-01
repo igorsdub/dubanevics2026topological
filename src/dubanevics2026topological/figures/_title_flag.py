@@ -1,5 +1,13 @@
 """Publication versus titled figure headings.
 
+Main-text figures with panel letters (Figures 3, 6, 8 and 9) have two renders, chosen by
+one switch: a builder's ``headings`` argument. ``headings=True`` is the titled twin
+(today's headings, no letters, written unnumbered to ``canonical/titled/``);
+``headings=False`` is the main render (no headings, with panel letters from
+``figures/_panel_letters.py``, written to ``canonical/``). ``registry.FigureSpec.render``
+is the twin and ``FigureSpec.render_main`` the main render; a figure without
+``render_main`` still gets its main render by ``without_headings`` below.
+
 `titled=True` keeps the figure title and subtitle (today's pixels). `titled=False`
 drops that figure-level heading only; panel and row titles are content and stay. Axis titles, legends,
 colour-bar titles and in-plot labels stay in both variants.

@@ -210,7 +210,7 @@ def test_bh_and_bonferroni_are_stacked_like_by_with_y_clipped_at_a_tenth(
         y = panel["encoding"]["y"]
         assert y["scale"]["domain"] == [0.0, 0.1]
         assert y["stack"] == "zero"
-        assert y["title"] == "Proportion of all genotypes"
+        assert y["title"] == "Proportion of all sequences"
         assert label in panel["encoding"]["x"]["title"]
     published = spec["datasets"][panels[0]["data"]["name"]]
     functional = [row["proportion"] for row in published if row["class"] == "Functional"]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import logging
 import math
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -26,8 +26,11 @@ from ._branch_count_style import (
     branch_count_colors,
     branch_count_opacity,
     branch_count_teal,
+    count_tick_label,
+    count_tick_label_width,
+    count_ticks_for,
 )
-from .labels import graph_label
+from ..labels import graph_label
 from .palette import (
     BAND_GREY,
     COUNT_BLACK,
@@ -745,9 +748,21 @@ def compose_tree_layers(
 
 # The one legend label for stop-codon peaks, on the tree and the diagram key.
 STOP_CODON_LEGEND_LABEL = "Stop codon containing peaks"
-# The diagram key's synonymous entry in the combined encoding (a teal filled circle).
+# The diagram key's synonymous entry in the combined encoding (a teal filled triangle,
+# the diagram's own synonymous peak marker).
 SYNONYMOUS_LEGEND_LABEL = "synonymous"
-ENCODED_STOP_LEGEND_LABEL = "≥1 stop codon"
+ENCODED_STOP_LEGEND_LABEL = "≥1 stop"
+
+
+def main_stop_legend_label(rendering: dict[str, Any]) -> str:
+    """The stop-codon legend label of a main render (Figures 8 and 9).
+
+    ``main_stop_codon_legend_label`` in ``[rendering]``; the titled twins keep
+    ``STOP_CODON_LEGEND_LABEL``.
+    """
+    return str(
+        rendering.get("main_stop_codon_legend_label", ENCODED_STOP_LEGEND_LABEL)
+    )
 
 LEAF_ROW_NOUNS = {
     "stops": "stop-codon containing peaks",
@@ -779,7 +794,7 @@ def stack_leaf_rows(rows: Sequence[Any], rendering: dict[str, Any]) -> Any:
     """Stack the stop-codon row above the synonymous row, every scale independent.
 
     One composition for every two-row figure: the Published graph's
-    ``study_tree_persistence_biology`` and the saved-tree views draw stops in one row
+    ``published_tree_persistence_biology`` and the saved-tree views draw stops in one row
     and synonymous leaves in the other, never both in one chart, and stack them here.
     """
     return alt.vconcat(
@@ -843,12 +858,18 @@ def tree_chart(
     annotated: bool,
     stop_identities: set[str] | None = None,
     annotation_key: bool = True,
+    key_stop_codon: bool = True,
+    wild_type_label: bool | None = None,
     underlays: Sequence[Any] = (),
     overlays: Sequence[Any] = (),
     count_labels: Sequence[Any] = (),
     coloring: str = "count",
+    stop_label: str = STOP_CODON_LEGEND_LABEL,
 ) -> Any:
     """Draw one tree panel.
+
+    The stop entry of the key is ``stop_label`` followed by the number of peaks whose own
+    sequence contains a stop codon, ``(n)``.
 
     ``coloring`` is ``"count"`` (branches coloured by vertex count) or ``"none"``
     (every branch in ``plain_edge_color``, no count colour scale; the caller then
@@ -856,7 +877,10 @@ def tree_chart(
 
     ``stop_identities`` restricts the annotated stop markers to those sequence
     identities (for example peaks only); ``annotation_key`` toggles the lower-left
-    marker legend. ``underlays`` (a rule behind the branches), ``overlays``
+    marker legend, whose stop-codon entry ``key_stop_codon=False`` leaves out (a figure
+    whose diagram key names the stop codons keeps only the wild-type entry here);
+    ``wild_type_label`` forces the "WT" text on or off (default: on only
+    where the panel's own key has no wild-type entry). ``underlays`` (a rule behind the branches), ``overlays``
     (highlighted branches) and ``count_labels`` (or any text that must stay beneath
     the markers) are layers the caller hands in rather than layers it draws on the
     result: ``compose_tree_layers`` stacks them, so the underlays sit below the
@@ -911,25 +935,42 @@ def tree_chart(
             "height", rendering.get("tree_height", TREE_HEIGHT)
         )
     )
-    stop_markers = (
-        [stop_marker_layer(tree_analysis, rendering, identities=stop_identities)]
+    stop_points = (
+        stop_marker_points(tree_analysis, rendering, identities=stop_identities)
         if annotated
-        else []
+        else None
     )
-    wild_type = wild_type_layers(tree_analysis, rendering)
+    stop_markers = (
+        [stop_tree_points_layer(stop_points, rendering)] if annotated else []
+    )
+    # The "WT" text stays only where no key names the wild type; a caller whose key sits
+    # elsewhere in the figure (or in the diagram) passes ``wild_type_label`` itself.
+    if wild_type_label is None:
+        wild_type_label = not (
+            annotation_key and hasattr(tree_analysis, "wild_type_marker_table")
+        )
+    wild_type = wild_type_layers(tree_analysis, rendering, label=wild_type_label)
     # The key names the markers the panel draws: the wild-type star where there is
     # one, the stop-codon cross where stop codons are annotated.
+    key_stop = annotated and key_stop_codon
+    # The wild-type-only key of a main render names the star only where one is drawn (a
+    # marker table with no row draws none); the older keys keep their entry as before.
+    key_wild_type = bool(wild_type) and (
+        key_stop_codon or draws_wild_type_star(tree_analysis)
+    )
     keys = (
         [
             annotation_legend(
                 width,
                 height,
                 rendering,
-                wild_type=bool(wild_type),
-                stop_codon=annotated,
+                wild_type=key_wild_type,
+                stop_codon=key_stop,
+                stop_label=stop_label,
+                stop_count=peak_stop_count(stop_points) if key_stop else None,
             )
         ]
-        if annotation_key and (annotated or wild_type)
+        if annotation_key and (key_stop or key_wild_type)
         else []
     )
     return compose_tree_layers(
@@ -954,6 +995,8 @@ def tree_figure(
     annotated,
     stop_identities=None,
     annotation_key=True,
+    key_stop_codon=True,
+    wild_type_label=None,
     coloring="count",
     overlays=(),
 ):
@@ -968,6 +1011,8 @@ def tree_figure(
         annotated=annotated,
         stop_identities=stop_identities,
         annotation_key=annotation_key,
+        key_stop_codon=key_stop_codon,
+        wild_type_label=wild_type_label,
         coloring=coloring,
         overlays=overlays,
     )
@@ -1058,8 +1103,15 @@ def marker_config(rendering: dict[str, Any], name: str, *, default_shape: str):
     )
 
 
-def wild_type_layers(tree_analysis: Any, rendering: dict[str, Any]) -> list[Any]:
-    """Draw the wild-type star and label after every biological marker layer."""
+def wild_type_layers(
+    tree_analysis: Any, rendering: dict[str, Any], *, label: bool = True
+) -> list[Any]:
+    """Draw the wild-type star and, with ``label``, its "WT" text after every
+    biological marker layer.
+
+    A figure whose key already has a wild-type entry passes ``label=False``: the
+    star alone, no text beside it.
+    """
     if not hasattr(tree_analysis, "wild_type_marker_table"):
         return []
     marker = marker_config(rendering, "wild_type", default_shape="star")
@@ -1068,14 +1120,17 @@ def wild_type_layers(tree_analysis: Any, rendering: dict[str, Any]) -> list[Any]
         y=alt.Y("y:Q"),
         tooltip=["dna_sequence:N", "aa_sequence:N"],
     )
+    star = positions.mark_point(
+        shape=marker.shape,
+        color=marker.color,
+        size=marker.size,
+        filled=True,
+        opacity=marker.opacity,
+    )
+    if not label:
+        return [star]
     return [
-        positions.mark_point(
-            shape=marker.shape,
-            color=marker.color,
-            size=marker.size,
-            filled=True,
-            opacity=marker.opacity,
-        ),
+        star,
         positions.mark_text(
             dx=marker.label_dx,
             align="right",
@@ -1166,6 +1221,33 @@ def stop_marker_layer(
     Only nodes of the kinds in ``stop_codon_tree_node_kinds`` carry a cross.
     ``identities`` keeps only the listed DNA sequences.
     """
+    return stop_tree_points_layer(
+        stop_marker_points(tree_analysis, rendering, identities=identities), rendering
+    )
+
+
+def peak_stop_count(points: pl.DataFrame) -> int:
+    """Count the peaks (leaves) among stop-cross ``points`` whose own sequence has a stop.
+
+    A cross on a valley is not a peak; a table with no node kind counts every
+    distinct sequence. The tree keys print this number after the stop entry.
+    """
+    if points is None or points.is_empty():
+        return 0
+    for column in ("display_event", "event"):
+        if column in points.columns:
+            points = points.filter(pl.col(column) == "maximum")
+            break
+    return int(points["dna_sequence"].n_unique())
+
+
+def stop_marker_points(
+    tree_analysis: Any,
+    rendering: dict[str, Any],
+    *,
+    identities: set[str] | None = None,
+) -> pl.DataFrame:
+    """The tree nodes that carry a stop cross (see ``stop_marker_layer``)."""
     table = tree_analysis.all_stop_marker_table
     plot_nodes = getattr(getattr(tree_analysis, "plot_data", None), "node_table", None)
     if (
@@ -1187,7 +1269,7 @@ def stop_marker_layer(
     points = stop_codon_nodes(table, rendering, stop_only=True)
     if identities is not None:
         points = points.filter(pl.col("dna_sequence").is_in(sorted(identities)))
-    return stop_tree_points_layer(points, rendering)
+    return points
 
 
 def stop_tree_points_layer(points: pl.DataFrame, rendering: dict[str, Any]):
@@ -1311,6 +1393,16 @@ PEAK_ANNOTATION_NOTES = {
     "wild_type": "wild type",
     "stop_codon": "stop-codon containing",
 }
+
+
+def draws_wild_type_star(source: Any) -> bool:
+    """Whether a tree draws a wild-type star (its marker table has a row).
+
+    A merged key names the wild type exactly when this is true, whether or not the
+    wild type is also a peak of the persistence diagram.
+    """
+    table = getattr(source, "wild_type_marker_table", None)
+    return table is not None and not table.is_empty()
 
 
 def wild_type_identities(source: Any) -> frozenset[str]:
@@ -1707,30 +1799,24 @@ def horizontal_count_legend(
     """
     font_size = int(rendering.get("legend_font_size", 15))
     title = " ".join(
-        multiline_title(
-            rendering.get("branch_count_title", "Branch\\nvertex\\ncount")
-        ).split()
+        multiline_title(rendering.get("branch_count_title", "Sequences")).split()
     )
-    title_width = math.ceil(0.55 * font_size * len(title))
+    title_width = math.ceil(0.6 * font_size * len(title))
     bar_height, swatch_width, swatch_gap, bar_gap = 10, 12, 8, 12
     maximum = max(1, int(count_domain[1]))
-    length = int(rendering.get("legend_length", 110))
+    length = int(rendering.get("legend_length", 88))
     swatches = [("0", zero_color)] if zero_color is not None else []
     swatch_block = max(
         0, len(swatches) * swatch_width + (len(swatches) - 1) * swatch_gap
     )
     content = swatch_block + (bar_gap if swatches and length else 0) + length
-    configured_ticks = rendering.get("count_legend_ticks")
-    ticks = (
-        [int(value) for value in configured_ticks if int(value) <= maximum]
-        if configured_ticks is not None
-        else [value for value in (1, 10, 100, 1_000, 10_000) if value <= maximum]
-    )
+    # One tick set and one label format for every count bar (K from a thousand).
+    ticks = count_ticks_for(maximum, length, font_size)
     if maximum == 1:
         ticks = [1]
     # The last tick label is centred on the bar's right end and overhangs it.
     overhang = (
-        math.ceil(0.55 * font_size * len(f"{ticks[-1]:,}") / 2)
+        math.ceil(count_tick_label_width(count_tick_label(ticks[-1]), font_size) / 2)
         if length and ticks
         else 0
     )
@@ -1746,6 +1832,7 @@ def horizontal_count_legend(
             align="center",
             baseline="top",
             fontSize=font_size,
+            fontWeight="bold",
         )
     ]
     for index, (label, color) in enumerate(swatches):
@@ -1806,7 +1893,7 @@ def horizontal_count_legend(
                 alt.Chart(alt.Data(values=[{}])).mark_text(
                     x=bar_left + length * fraction,
                     y=label_top,
-                    text=f"{value:,}",
+                    text=count_tick_label(value),
                     align="center",
                     baseline="top",
                     fontSize=font_size,
@@ -1860,6 +1947,7 @@ def horizontal_metric_legend(
             align="center",
             baseline="top",
             fontSize=font_size,
+            fontWeight="bold",
         )
     ]
     if colors is not None:
@@ -1993,18 +2081,32 @@ def colorbar_box(
     )
 
 
+def _with_count(label: str, count: int | None) -> str:
+    """``label (n)`` when a count is given, else ``label``."""
+    if count is None:
+        return label
+    from ._count_labels import count_label_text
+
+    return f"{label} ({count_label_text(count)})"
+
+
 def annotation_legend(
     width: int,
     height: int,
     rendering: dict[str, Any],
     wild_type: bool = True,
     stop_codon: bool = True,
+    stop_label: str = STOP_CODON_LEGEND_LABEL,
+    stop_count: int | None = None,
 ):
     """Key of the tree markers: wild type, then stop codon, on one horizontal line.
 
+    ``stop_count`` appends `` (n)`` to the stop entry: the number of peaks whose own
+    sequence contains a stop codon.
+
     The key sits along the panel's bottom edge (``annotation_legend_y``), starting at
     ``annotation_legend_x``. ``wild_type`` and ``stop_codon`` leave an entry out
-    where the panel does not draw that marker. Entries are ``annotation_legend_spacing``
+    where the panel does not draw that marker; ``stop_label`` words the stop entry. Entries are ``annotation_legend_spacing``
     pixels apart, all on the same row.
     """
     entries = []
@@ -2016,7 +2118,7 @@ def annotation_legend(
         entries.append(
             (
                 "×",
-                STOP_CODON_LEGEND_LABEL,
+                _with_count(stop_label, stop_count),
                 rendering.get("stop_codon_color", STOP_CODON_CRIMSON),
             )
         )
@@ -2024,7 +2126,11 @@ def annotation_legend(
         rendering.get("annotation_legend_font_size", rendering.get("legend_font_size", 15))
     )
     x = int(rendering.get("annotation_legend_x", 12))
-    y = int(rendering.get("annotation_legend_y", height - 12))
+    y = int(
+        rendering.get(
+            "annotation_legend_y", height - rendering.get("annotation_legend_bottom", 12)
+        )
+    )
     spacing = int(rendering.get("annotation_legend_spacing", 135))
     layers = []
     for marker, label, color in entries:
@@ -2052,6 +2158,23 @@ def _legend_entry_layers(
     ]
 
 
+# Arial advance widths (1/1000 em) of the characters a diagram key prints; other characters
+# take the digit width. Used only where a figure opts in (``persistence_legend_text_width``).
+_ARIAL_ADVANCE = {
+    **{c: 556 for c in "0123456789"},
+    **{c: 278 for c in " ,./"},
+    "(": 333, ")": 333, "≥": 549, "×": 584,
+    "a": 556, "c": 500, "d": 556, "e": 556, "g": 556, "h": 556, "i": 222,
+    "k": 500, "l": 222, "m": 833, "n": 556, "o": 556, "p": 556, "r": 333,
+    "s": 500, "t": 278, "u": 556, "v": 500, "w": 722, "x": 500, "y": 500, "W": 944,
+}  # fmt: skip
+
+
+def _arial_text_width(label: str, font_size: float) -> float:
+    """The width in px of ``label`` set in Arial at ``font_size`` (a tabulated estimate)."""
+    return font_size * sum(_ARIAL_ADVANCE.get(c, 556) for c in label) / 1000
+
+
 def persistence_legend_layers(
     width: int,
     height: int,
@@ -2066,6 +2189,7 @@ def persistence_legend_layers(
     stop_label: str = STOP_CODON_LEGEND_LABEL,
     encoded: bool = False,
     around: tuple[float, int] | None = None,
+    counts: Mapping[str, int | tuple[int, int]] | None = None,
 ) -> list[Any]:
     """Key drawn inside a persistence diagram, bottom right, one entry per line.
 
@@ -2073,33 +2197,58 @@ def persistence_legend_layers(
     caller layers it over the diagram. Entries run top to bottom: ▲ peak, ▼ valley
     (filled; ``valley=True`` only on a diagram that draws valleys, the full-graph
     figures), ▲ stop codon (crimson, ``stop_codon=False`` leaves it out for a diagram with no
-    stops), ▲ synonymous leaves (green), ★ wild type (only where the panel shows
+    stops), ● synonymous leaves (green), ★ wild type (only where the panel shows
     it). ``peak=False`` leaves the peak entry out. Entries are
     right-aligned as a block: the block's right edge sits ``persistence_legend_inset_x``
     (default: ``persistence_legend_inset``) pixels from the right edge and its last line ``persistence_legend_inset_y`` (default:
     the same inset) pixels above the bottom edge; lines are ``font_size + persistence_legend_line_gap``
     pixels apart. Same glyph-and-label style as ``annotation_legend``.
 
+    ``persistence_legend_synonymous_label`` (default ``synonymous``) words the synonymous
+    entry; ``persistence_legend_text_width = "arial"`` sizes each label from tabulated Arial
+    advances instead of the default 0.55 em per character (which overstates the real
+    width), so the block's widest line meets the right inset.
+
     ``encoded`` is the combined stop-and-synonymous encoding's key: ▲ peak and ▼ valley
-    in grey, then ``● synonymous`` (the teal filled circle) and ``× <stop_label>`` (the
-    red cross), then the wild type.
+    in grey, then ``● synonymous`` (a filled circle in the synonymous colour; the diagram's markers stay triangles) and
+    ``× <stop_label>`` (the red cross), then the wild type.
+
+    ``counts`` appends `` (n)`` to the label of each entry it names; its keys are
+    ``"peak"``, ``"valley"``, ``"synonymous"`` and ``"stop_codon"``. The caller counts
+    the markers it draws. Without it no entry carries a count. A value may be a
+    ``(peaks, valleys)`` pair, printed ``label (P / V)``, for a diagram that draws both.
 
     ``around=(line_y, above)`` straddles a horizontal rule at pixel height ``line_y``:
     the first ``above`` entries sit just above it and the rest just below it
-    (``persistence_legend_rule_gap`` px clear of it), one column, no backing box, all
+    (their text boxes ``persistence_legend_rule_gap`` px clear of it), one column, no backing box, all
     right-aligned at the same inset as the bottom-right key.
     """
     entries: list[tuple[str, str, str]] = []
+    synonymous_label = str(
+        rendering.get("persistence_legend_synonymous_label", SYNONYMOUS_LEGEND_LABEL)
+    )
+
+    def counted(label: str, name: str) -> str:
+        if counts and name in counts:
+            value = counts[name]
+            if isinstance(value, tuple):
+                # Peaks then valleys: ``label (P / V)``.
+                from ._count_labels import count_label_text
+
+                return f"{label} ({' / '.join(count_label_text(v) for v in value)})"
+            return _with_count(label, value)
+        return label
+
     if peak:
-        entries.append(("▲", "peak", peak_color))
+        entries.append(("▲", counted("peaks", "peak"), peak_color))
     if valley:
-        entries.append(("▼", "valley", peak_color))
+        entries.append(("▼", counted("valley", "valley"), peak_color))
     if encoded:
         if synonymous:
             entries.append(
                 (
                     "●",
-                    SYNONYMOUS_LEGEND_LABEL,
+                    counted(synonymous_label, "synonymous"),
                     rendering.get("synonymous_teal", SYNONYMOUS_TEAL),
                 )
             )
@@ -2108,27 +2257,30 @@ def persistence_legend_layers(
                 (
                     "×",
                     # The encoded key reads "≥1 stop codon" (it covers peaks and valleys).
-                    ENCODED_STOP_LEGEND_LABEL
-                    if stop_label == STOP_CODON_LEGEND_LABEL
-                    else stop_label,
+                    counted(
+                        ENCODED_STOP_LEGEND_LABEL
+                        if stop_label == STOP_CODON_LEGEND_LABEL
+                        else stop_label,
+                        "stop_codon",
+                    ),
                     rendering.get("stop_codon_color", STOP_CODON_CRIMSON),
                 )
             )
     else:
+        if synonymous:
+            entries.append(
+                (
+                    "●",
+                    counted(synonymous_label, "synonymous"),
+                    rendering.get("synonymous_color", SYNONYMOUS_GREEN),
+                )
+            )
         if stop_codon:
             entries.append(
                 (
                     "▲",
-                    stop_label,
+                    counted(stop_label, "stop_codon"),
                     rendering.get("stop_codon_color", STOP_CODON_CRIMSON),
-                )
-            )
-        if synonymous:
-            entries.append(
-                (
-                    "▲",
-                    "synonymous leaves",
-                    rendering.get("synonymous_color", SYNONYMOUS_GREEN),
                 )
             )
     if wild_type:
@@ -2147,19 +2299,32 @@ def persistence_legend_layers(
     line = font_size + int(rendering.get("persistence_legend_line_gap", 4))
     glyph = 14
     char_width = 0.55 * font_size
+    if rendering.get("persistence_legend_text_width", "estimate") == "arial":
+
+        def label_width(label: str) -> int:
+            return math.ceil(_arial_text_width(label, font_size))
+
+    else:
+
+        def label_width(label: str) -> int:
+            return math.ceil(char_width * len(label))
+
     # The block is as wide as its longest label and right-aligned.
     x0 = width - inset_x - glyph - max(
-        (math.ceil(char_width * len(label)) for _, label, _ in entries), default=0
+        (label_width(label) for _, label, _ in entries), default=0
     )
     layers: list[Any] = []
     for index, (marker, label, color) in enumerate(entries):
         if around is not None:
             line_y, above = around
             gap = float(rendering.get("persistence_legend_rule_gap", 4))
+            # Text is centred on y (Vega-Lite's default baseline): a half font height
+            # plus the gap keeps each pair's text box ``gap`` px clear of the rule.
+            half = font_size / 2
             if index < above:
-                y = line_y - gap - (above - 1 - index) * line
+                y = line_y - gap - half - (above - 1 - index) * line
             else:
-                y = line_y + gap + font_size + (index - above) * line
+                y = line_y + gap + half + (index - above) * line
         else:
             y = height - inset_y - (len(entries) - 1 - index) * line
         layers.extend(_legend_entry_layers(marker, label, color, x0, y, font_size))

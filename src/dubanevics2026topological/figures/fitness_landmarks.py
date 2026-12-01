@@ -26,7 +26,7 @@ import polars as pl
 
 from ._leaf_data import fitness_axis
 from ._quantities import ManuscriptQuantities
-from .labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD
+from ..labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD
 from .palette import BAND_GREY, INK_GREY, MID_GREY
 
 FIGURE_ID = "full_tree_fitness_landmarks"

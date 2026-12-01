@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import json
+from pathlib import Path
 
 import polars as pl
 
@@ -215,3 +216,53 @@ def test_flat_copy_lands_beside_the_bundle_under_the_given_root(tmp_path):
     assert all(path.parent == shelf for path in copied)
     assert (shelf / "t.csv").read_text(encoding="utf-8") == "t.csv"
     assert not (shelf / "README.md").exists()
+
+
+def test_recipe_publishes_the_flat_stems_to_the_invoked_output_root(
+    tmp_path, monkeypatch
+):
+    """The variant build also lands <output>/tables/canonical/<stem>.*, scrubbed."""
+    import argparse
+    from types import SimpleNamespace
+
+    from dubanevics2026topological.build import tables as build_tables
+    from dubanevics2026topological.tables import candidate_band_comparison as module
+
+    variant_root = tmp_path / "output" / "variants" / module.VARIANT
+    leaked = {
+        "schema": 1,
+        "n_replicates": 10000,
+        "seed": 20261019,
+        "band_quantile": 0.95,
+        "draws_executed": 0,
+        "bootstrap_fingerprint": {"table_sha256": "ab" * 32, "path": "/flash/x/y"},
+    }
+
+    def fake_build(context):
+        tables = Path(context.output_root, "tables")
+        table_dir = tables / "canonical" / module.TABLE_STEM
+        written = write_table(
+            table_dir,
+            comparison_rows(_nominal(), _nominal()),
+            n_replicates=10000,
+            seed=20261019,
+            band_quantile=0.95,
+            provenance=leaked,
+            sidecar=tables / module.SIDECAR_NAME,
+        )
+        return [*written, *module.copy_flat_tables(written, table_dir)]
+
+    monkeypatch.setattr(module, "build_candidate_band_comparison", fake_build)
+    monkeypatch.setattr(build_tables, "ROOT", tmp_path)
+    invoked = SimpleNamespace(output_root=tmp_path / "output", variant_name=None)
+    build_tables.cmd_candidate_band_comparison_table(
+        argparse.Namespace(), argparse.ArgumentParser(), context=invoked
+    )
+    shelf = tmp_path / "output" / "tables" / "canonical"
+    for extension in ("csv", "html", "md", "json"):
+        assert (shelf / f"{module.TABLE_STEM}.{extension}").is_file()
+        assert (shelf / f"{module.TABLE_STEM}.{extension}").read_bytes() == (
+            variant_root / "tables" / "canonical" / f"{module.TABLE_STEM}.{extension}"
+        ).read_bytes()
+    public = (shelf / f"{module.TABLE_STEM}.json").read_text(encoding="utf-8")
+    assert "sha256" not in public and "/flash/" not in public

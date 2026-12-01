@@ -285,13 +285,14 @@ def axis_titles(
     """The four axis titles, from ``config/figures.toml``.
 
     The fitness and vertex-count titles are ``[rendering]``'s ``tree_axis_title``
-    and ``branch_count_title`` (a two-line legend title there, one line on an
-    axis); the two count titles are the exploratory table's.
+    and ``branch_count_axis_title`` (the glossary term; the colour-bar title
+    ``branch_count_title`` prints it as "Sequences"); the two count titles are the
+    exploratory table's.
     """
     return {
         "fitness": str(rendering["tree_axis_title"]),
-        "vertex_count": " ".join(
-            str(rendering.get("branch_count_title", "Branch vertex count")).split()
+        "vertex_count": str(
+            rendering.get("branch_count_axis_title", "Branch vertex count")
         ),
         "sequences": str(appearance["sequence_axis_title"]),
         "branches": str(appearance["branch_axis_title"]),

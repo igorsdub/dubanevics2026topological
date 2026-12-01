@@ -70,7 +70,6 @@ from dubanevics2026topological.results import (
     write_manifest,
 )
 from dubanevics2026topological.results.context import (
-    ENV_OUTPUT_LEGACY,
     ENV_OUTPUT_ROOT,
 )
 from dubanevics2026topological.results.hashing import (
@@ -85,7 +84,6 @@ expected_output = ctx.output_root
 # Simulate a process where the package was imported before an explicit CLI output
 # override was supplied: legacy module globals must remain bound to default output.
 os.environ.pop(ENV_OUTPUT_ROOT, None)
-os.environ.pop(ENV_OUTPUT_LEGACY, None)
 
 from dubanevics2026topological.analysis import ROOT, load_settings
 from dubanevics2026topological.analysis import component_persistence
@@ -93,7 +91,7 @@ from dubanevics2026topological.threshold.fdr_selection import load_fdr_snapshot
 
 assert ctx.output_root == expected_output, f"Output root mismatch: {ctx.output_root} vs {expected_output}"
 assert ctx.no_draw_allowed is True, "Expected no_draw_allowed to be True"
-assert ctx.variant_name == os.environ["FITNESSTREE_ANALYSIS_VARIANT"]
+assert ctx.variant_name == os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"]
 
 # 2. Load settings under this explicit context
 settings = load_settings(context=ctx)
@@ -278,7 +276,7 @@ def test_variant_and_execution_order_isolation(tmp_path: Path) -> None:
     default_output = REPO_ROOT / "output"
     initial_default_output = _snapshot_directory_checksums(default_output)
     initial_default_directories = _snapshot_directory_names(default_output)
-    processed_dir = Path(os.environ["FITNESSTREE_PROCESSED_ROOT"])
+    processed_dir = Path(os.environ["DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT"])
     initial_processed_checksums = _snapshot_directory_checksums(processed_dir)
     assert len(initial_processed_checksums) > 0, (
         "Processed data directory must not be empty"

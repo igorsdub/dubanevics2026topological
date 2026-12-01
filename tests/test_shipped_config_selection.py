@@ -58,7 +58,7 @@ def shipped_snapshot(tmp_path, monkeypatch):
         ),
         encoding="utf-8",
     )
-    monkeypatch.setenv("FITNESSTREE_PROCESSED_ROOT", str(tmp_path / "data" / "processed"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT", str(tmp_path / "data" / "processed"))
     return directory, table
 
 
@@ -88,7 +88,7 @@ def test_shipped_snapshot_reports_the_digest_of_its_own_table(shipped_snapshot):
 
 
 def test_a_missing_shipped_snapshot_names_the_recipes(tmp_path, monkeypatch):
-    monkeypatch.setenv("FITNESSTREE_PROCESSED_ROOT", str(tmp_path / "data" / "processed"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT", str(tmp_path / "data" / "processed"))
     declaration = configured_declaration(load_settings(context=RunContext(env={})))
     with pytest.raises(FileNotFoundError, match="just all.*just fetch-data"):
         load_fdr_snapshot(declaration)

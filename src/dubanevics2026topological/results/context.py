@@ -12,22 +12,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..retired_environment import check_retired_environment
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 # Environment variable names mapped to RunContext fields
-ENV_OUTPUT_ROOT = "FITNESSTREE_OUTPUT_ROOT"
-ENV_OUTPUT_LEGACY = "OUTPUT"
-ENV_ANALYSIS_VARIANT = "FITNESSTREE_ANALYSIS_VARIANT"
-ENV_BOOTSTRAP_CHUNK_DIR = "FITNESSTREE_BOOTSTRAP_CHUNK_DIR"
-ENV_BOOTSTRAP_NO_DRAW = "FITNESSTREE_BOOTSTRAP_NO_DRAW"
-ENV_RAW_DIR = "FITNESSTREE_RAW_DIR"
-ENV_PROCESSED_ROOT = "FITNESSTREE_PROCESSED_ROOT"
-ENV_FONT_DIR = "FITNESSTREE_FONT_DIR"
-ENV_N_JOBS = "FITNESSTREE_N_JOBS"
-ENV_BARSEQ_EXPORT = "PAPKOU2023_BARSEQ_EXPORT"
-ENV_HOST = "FITNESSTREE_HOST"
-ENV_RUN_ID = "FITNESSTREE_RUN_ID"
-ENV_RUN_LEGACY = "FITNESSTREE_RUN"
+ENV_OUTPUT_ROOT = "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"
+ENV_ANALYSIS_VARIANT = "DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"
+ENV_BOOTSTRAP_CHUNK_DIR = "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR"
+ENV_BOOTSTRAP_NO_DRAW = "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW"
+ENV_RAW_DIR = "DUBANEVICS2026TOPOLOGICAL_RAW_DIR"
+ENV_PROCESSED_ROOT = "DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT"
+ENV_FONT_DIR = "DUBANEVICS2026TOPOLOGICAL_FONT_DIR"
+ENV_N_JOBS = "DUBANEVICS2026TOPOLOGICAL_N_JOBS"
+ENV_BARSEQ_EXPORT = "BARSEQFIT_EXPORT"
+ENV_HOST = "DUBANEVICS2026TOPOLOGICAL_HOST"
+ENV_RUN_ID = "DUBANEVICS2026TOPOLOGICAL_RUN_ID"
 
 
 def positive_ascii_integer(value: str | int, *, name: str = ENV_N_JOBS) -> int:
@@ -90,20 +90,19 @@ class RunContext:
         env: Mapping[str, str] | None = None,
     ) -> None:
         source_env = os.environ if env is None else env
+        check_retired_environment(source_env)
 
         # Resolve repository root
         resolved_root = Path(root).resolve() if root is not None else REPO_ROOT
         object.__setattr__(self, "root", resolved_root)
 
-        # 1. output_root: Spec 1 table (OUTPUT / FITNESSTREE_OUTPUT_ROOT)
+        # 1. output_root: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT)
         if output_root is not None:
             resolved_output = Path(output_root)
             if not resolved_output.is_absolute():
                 resolved_output = resolved_root / resolved_output
         else:
-            env_out = source_env.get(ENV_OUTPUT_ROOT) or source_env.get(
-                ENV_OUTPUT_LEGACY
-            )
+            env_out = source_env.get(ENV_OUTPUT_ROOT)
             if env_out and env_out.strip():
                 p = Path(env_out.strip())
                 resolved_output = p if p.is_absolute() else (resolved_root / p)
@@ -111,7 +110,7 @@ class RunContext:
                 resolved_output = resolved_root / "output"
         object.__setattr__(self, "output_root", resolved_output.resolve())
 
-        # 3. raw_data_dir: Spec 1 table (FITNESSTREE_RAW_DIR)
+        # 3. raw_data_dir: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_RAW_DIR)
         if raw_data_dir is not None:
             resolved_raw = Path(raw_data_dir)
             if not resolved_raw.is_absolute():
@@ -126,7 +125,7 @@ class RunContext:
         resolved_raw = resolved_raw.resolve()
         object.__setattr__(self, "raw_data_dir", resolved_raw)
 
-        # 3b. processed_root: the single processed-data folder (FITNESSTREE_PROCESSED_ROOT)
+        # 3b. processed_root: the single processed-data folder (DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT)
         if processed_root is not None:
             resolved_processed = Path(processed_root)
             if not resolved_processed.is_absolute():
@@ -140,7 +139,7 @@ class RunContext:
                 resolved_processed = resolved_root / "data" / "processed"
         object.__setattr__(self, "processed_root", resolved_processed.resolve())
 
-        # 4. barseq_export_dir: Spec 1 table (PAPKOU2023_BARSEQ_EXPORT)
+        # 4. barseq_export_dir: Spec 1 table (BARSEQFIT_EXPORT)
         if barseq_export_dir is not None:
             resolved_barseq = Path(barseq_export_dir)
             if not resolved_barseq.is_absolute():
@@ -162,7 +161,7 @@ class RunContext:
                 resolved_barseq = None
         object.__setattr__(self, "barseq_export_dir", resolved_barseq)
 
-        # 5. bootstrap_chunk_dir: Spec 1 table (FITNESSTREE_BOOTSTRAP_CHUNK_DIR)
+        # 5. bootstrap_chunk_dir: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR)
         effective_chunk = (
             bootstrap_chunk_dir if bootstrap_chunk_dir is not None else chunk_dir
         )
@@ -185,7 +184,7 @@ class RunContext:
                 resolved_chunk = None
         object.__setattr__(self, "bootstrap_chunk_dir", resolved_chunk)
 
-        # 6. font_dir: Spec 1 table (FITNESSTREE_FONT_DIR)
+        # 6. font_dir: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_FONT_DIR)
         if font_dir is not None:
             resolved_font = Path(font_dir)
             if not resolved_font.is_absolute():
@@ -220,12 +219,12 @@ class RunContext:
         if run_id is not None:
             object.__setattr__(self, "run_id", str(run_id))
         else:
-            env_run = source_env.get(ENV_RUN_ID) or source_env.get(ENV_RUN_LEGACY)
+            env_run = source_env.get(ENV_RUN_ID)
             object.__setattr__(
                 self, "run_id", env_run.strip() if env_run and env_run.strip() else None
             )
 
-        # 9. worker_concurrency: Spec 1 table (FITNESSTREE_N_JOBS)
+        # 9. worker_concurrency: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_N_JOBS)
         effective_n_jobs = (
             worker_concurrency if worker_concurrency is not None else n_jobs
         )
@@ -246,7 +245,7 @@ class RunContext:
             else:
                 object.__setattr__(self, "worker_concurrency", None)
 
-        # 11. variant_name: Spec 1 table (FITNESSTREE_ANALYSIS_VARIANT)
+        # 11. variant_name: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT)
         if variant_name is not None:
             object.__setattr__(
                 self, "variant_name", str(variant_name) if variant_name else None
@@ -259,7 +258,7 @@ class RunContext:
                 env_variant.strip() if env_variant and env_variant.strip() else None,
             )
 
-        # 12. no_draw_allowed: Spec 1 table (FITNESSTREE_BOOTSTRAP_NO_DRAW)
+        # 12. no_draw_allowed: Spec 1 table (DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW)
         if no_draw_allowed is not None:
             object.__setattr__(self, "no_draw_allowed", bool(no_draw_allowed))
         else:
@@ -314,7 +313,6 @@ class RunContext:
         """Convert this context to an environment variable dictionary for child processes."""
         vars_dict: dict[str, str] = {
             ENV_OUTPUT_ROOT: str(self.output_root),
-            ENV_OUTPUT_LEGACY: str(self.output_root),
             ENV_RAW_DIR: str(self.raw_data_dir),
             ENV_PROCESSED_ROOT: str(self.processed_root),
             ENV_HOST: self.host,
@@ -327,7 +325,6 @@ class RunContext:
             else str(self.bootstrap_chunk_dir),
             ENV_FONT_DIR: "" if self.font_dir is None else str(self.font_dir),
             ENV_RUN_ID: "" if self.run_id is None else self.run_id,
-            ENV_RUN_LEGACY: "" if self.run_id is None else self.run_id,
             ENV_N_JOBS: ""
             if self.worker_concurrency is None
             else str(self.worker_concurrency),
@@ -479,7 +476,7 @@ def add_run_context_arguments(parser: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         metavar="DIR",
-        help="Root directory for outputs (replaces OUTPUT / FITNESSTREE_OUTPUT_ROOT).",
+        help="Root directory for outputs (replaces DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT).",
     )
     parser.add_argument(
         "--raw-data-dir",
@@ -488,21 +485,21 @@ def add_run_context_arguments(parser: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         metavar="DIR",
-        help="Raw input directory (replaces FITNESSTREE_RAW_DIR).",
+        help="Raw input directory (replaces DUBANEVICS2026TOPOLOGICAL_RAW_DIR).",
     )
     parser.add_argument(
         "--processed-root",
         type=Path,
         default=None,
         metavar="DIR",
-        help="Processed-data folder (replaces FITNESSTREE_PROCESSED_ROOT).",
+        help="Processed-data folder (replaces DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT).",
     )
     parser.add_argument(
         "--barseq-export-dir",
         type=Path,
         default=None,
         metavar="DIR",
-        help="BarSeq export directory (replaces PAPKOU2023_BARSEQ_EXPORT).",
+        help="BarSeq export directory (replaces BARSEQFIT_EXPORT).",
     )
     parser.add_argument(
         "--bootstrap-chunk-dir",
@@ -511,14 +508,14 @@ def add_run_context_arguments(parser: argparse.ArgumentParser) -> None:
         type=Path,
         default=None,
         metavar="DIR",
-        help="Bootstrap chunk directory (replaces FITNESSTREE_BOOTSTRAP_CHUNK_DIR).",
+        help="Bootstrap chunk directory (replaces DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR).",
     )
     parser.add_argument(
         "--font-dir",
         type=Path,
         default=None,
         metavar="DIR",
-        help="Font directory for figures (replaces FITNESSTREE_FONT_DIR).",
+        help="Font directory for figures (replaces DUBANEVICS2026TOPOLOGICAL_FONT_DIR).",
     )
     parser.add_argument(
         "--worker-concurrency",
@@ -527,13 +524,13 @@ def add_run_context_arguments(parser: argparse.ArgumentParser) -> None:
         type=positive_ascii_integer,
         default=None,
         metavar="N",
-        help="Worker concurrency limit (replaces FITNESSTREE_N_JOBS).",
+        help="Worker concurrency limit (replaces DUBANEVICS2026TOPOLOGICAL_N_JOBS).",
     )
     parser.add_argument(
         "--analysis-variant",
         default=None,
         metavar="NAME",
-        help="Analysis variant overlay (replaces FITNESSTREE_ANALYSIS_VARIANT).",
+        help="Analysis variant overlay (replaces DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT).",
     )
     draw = parser.add_mutually_exclusive_group()
     draw.add_argument(
@@ -541,7 +538,7 @@ def add_run_context_arguments(parser: argparse.ArgumentParser) -> None:
         action="store_true",
         default=None,
         dest="no_draw",
-        help="Forbid drawing bootstrap resamples (replaces FITNESSTREE_BOOTSTRAP_NO_DRAW).",
+        help="Forbid drawing bootstrap resamples (replaces DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW).",
     )
     draw.add_argument(
         "--allow-draw",

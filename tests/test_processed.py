@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import shutil
 from pathlib import Path
 
 import pytest
@@ -299,3 +300,46 @@ def test_collect_skips_identities_outside_the_seven_states_with_a_warning(tmp_pa
     with pytest.warns(UserWarning, match="Not collected"):
         written = processed.collect(context)
     assert {p.relative_to(context.processed_root).as_posix() for p in written} == {"tree/full"}
+
+
+_SINGLE_IDENTITY = {"thr": "reflected", "fdr": "by", "q": 0.05}
+
+
+@pytest.mark.parametrize("kind", processed.SINGLE_KINDS)
+def test_lookup_finds_a_collected_single_kind_without_an_output_copy(tmp_path: Path, kind: str) -> None:
+    from dubanevics2026topological.results.labels import format_label
+    from dubanevics2026topological.results.lookup import load
+
+    context = _context(tmp_path)
+    identity = {"graph": "full"} if kind == "threshold_diagnostics" else _SINGLE_IDENTITY
+    source = _write_output_product(context, kind, "single", identity, "2026-01-01T00:00:00Z")
+    _, short = compute_scientific_hash(kind, identity)
+    label = format_label(kind, {**identity, "hash": short})
+    written = processed.collect(context)
+    assert context.processed_root / kind in written
+    shutil.rmtree(context.output_root)  # only the processed copy remains
+    assert not source.exists()
+
+    found = load(kind, label, context=context)
+    assert found.path == context.processed_root / kind
+    assert found.report.status == "full" and found.report.byte_integrity
+    assert (found.path / "data.txt").read_text() == "single"
+    assert load(kind, context=context).path == context.processed_root / kind
+
+    other = format_label(kind, {**identity, "hash": "0" * 8})
+    with pytest.raises(MissingProductError):
+        load(kind, other, context=context)
+
+
+def test_lookup_still_finds_a_depth_two_processed_product(tmp_path: Path) -> None:
+    from dubanevics2026topological.results.labels import format_label
+    from dubanevics2026topological.results.lookup import load
+
+    context = _context(tmp_path)
+    identity = {**_SINGLE_IDENTITY, "tree": "nominal"}
+    source = _write_output_product(context, "tree", "t", identity, "2026-01-01T00:00:00Z")
+    _, short = compute_scientific_hash("tree", identity)
+    label = format_label("tree", {**identity, "hash": short})
+    processed.publish(source, "tree", "reflected_by", root=context.processed_root)
+    shutil.rmtree(context.output_root)
+    assert load("tree", label, context=context).path == context.processed_root / "tree" / "reflected_by"

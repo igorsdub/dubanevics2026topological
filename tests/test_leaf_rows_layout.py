@@ -1,6 +1,6 @@
 """Stop-codon row and synonymous row on the saved-tree views (Group 3b).
 
-The Published graph's ``study_tree_persistence_biology`` draws stop codons in one row
+The Published graph's ``published_tree_persistence_biology`` draws stop codons in one row
 and synonymous leaves in a second, never both in one chart. ``tree_persistence``,
 ``bootstrap_band`` and the tree comparisons do the same through the shared helpers
 of ``figures/_charts.py``; Group 1's single chart stays as the separately named
@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import SimpleNamespace
 
+import re
 import altair as alt
 import polars as pl
 import pytest
@@ -22,7 +23,7 @@ from dubanevics2026topological.build.d10_tree_inputs import (
 )
 from dubanevics2026topological.figures import _branch_count_style, _charts, palette
 from dubanevics2026topological.figures import bootstrap_band_view as band_view
-from dubanevics2026topological.figures import study_tree_persistence_biology as study
+from dubanevics2026topological.figures import published_tree_persistence_biology as study
 from dubanevics2026topological.figures import tree_comparison_view as comparison_view
 from dubanevics2026topological.figures import story_views
 from dubanevics2026topological.figures import tree_persistence_view as view
@@ -168,9 +169,18 @@ def _inputs() -> SavedTreeInputs:
     )
 
 
-def _patched_view(monkeypatch, style: str, layout: str):
+def _patched_view(
+    monkeypatch,
+    style: str,
+    layout: str,
+    plot_data=None,
+    star: bool = True,
+    **build_kwargs,
+):
     calls: list[dict] = []
-    monkeypatch.setattr(view, "plot_data_with_metrics", lambda tree: _plot_data())
+    monkeypatch.setattr(
+        view, "plot_data_with_metrics", lambda tree: plot_data or _plot_data()
+    )
     monkeypatch.setattr(
         view,
         "persistence_with_counts",
@@ -180,7 +190,7 @@ def _patched_view(monkeypatch, style: str, layout: str):
     )
 
     def tree_panel(*args, **kwargs):
-        calls.append(kwargs)
+        calls.append({**kwargs, "_rendering": args[4]})
         return _mark()
 
     monkeypatch.setattr(view, "tree_chart", tree_panel)
@@ -189,17 +199,22 @@ def _patched_view(monkeypatch, style: str, layout: str):
     monkeypatch.setattr(view, "biology_axis_contract", lambda chart, **kw: chart)
     monkeypatch.setattr(view, "publication_scalar_scales", lambda chart, *a: chart)
     settings = {"figures": {"d10": {"tree_persistence": {"histogram_height": 70}}}}
+    inputs = _inputs()
+    if not star:
+        inputs.tree_analysis.wild_type_marker_table = pl.DataFrame(
+            {"x": [], "y": []}, schema={"x": pl.Float64, "y": pl.Float64}
+        )
     chart = view.build_tree_persistence_figure(
-        _inputs(), settings, style, title="t", subtitle="s", layout=layout
+        inputs, settings, style, title="t", subtitle="s", layout=layout, **build_kwargs
     )
     return chart, calls
 
 
 def _diagram_texts(diagram) -> list[str]:
     return [
-        layer["mark"]["text"]
+        re.sub(r" \(\d+\)$", "", layer["mark"]["text"])
         for layer in diagram.to_dict()["layer"]
-        if layer["mark"]["type"] == "text" and layer["mark"]["text"] not in {"▲", "★"}
+        if layer["mark"]["type"] == "text" and layer["mark"]["text"] not in {"▲", "★", "●"}
     ]
 
 
@@ -226,9 +241,9 @@ def test_tree_persistence_rows_draw_stops_in_one_row_and_synonymous_in_the_other
     # Diagrams: no green triangle and a plain peak key in row 1; the green triangle and
     # the synonymous key alone in row 2.
     assert not _green_points(stops_row.hconcat[1].vconcat[1])
-    assert _diagram_texts(stops_row.hconcat[1].vconcat[1]) == ["peak"]
+    assert _diagram_texts(stops_row.hconcat[1].vconcat[1]) == ["peaks"]
     assert len(_green_points(synonymous_row.hconcat[1])) == 1
-    assert _diagram_texts(synonymous_row.hconcat[1]) == ["synonymous leaves"]
+    assert _diagram_texts(synonymous_row.hconcat[1]) == ["synonymous"]
 
 
 def test_tree_persistence_rows_have_the_marginal_histogram_above_the_first_row_only(
@@ -259,7 +274,7 @@ def test_tree_persistence_combined_keeps_one_chart_with_both_leaf_kinds(
     assert len(chart.hconcat) == 2  # one tree beside one diagram, not stacked rows
     diagram = chart.hconcat[1].vconcat[1]
     assert len(_green_points(diagram)) == 1
-    assert _diagram_texts(diagram) == ["peak", "synonymous leaves"]
+    assert _diagram_texts(diagram) == ["peaks", "synonymous"]
 
 
 def test_tree_persistence_vanilla_is_one_row_whatever_the_layout(monkeypatch) -> None:
@@ -631,6 +646,77 @@ def test_tree_persistence_outputs_are_two_rows_then_the_combined_extra(
     ]
 
 
+def test_the_nominal_papkou_combined_file_has_a_headingless_main_render(
+    monkeypatch,
+) -> None:
+    drawn: list[tuple[str, object, object]] = []
+    histograms: list[bool] = []
+    keys: list[object] = []
+
+    def fake_figure(
+        inputs, settings, style, *, title, subtitle, layout, histogram=True, **kwargs
+    ):
+        drawn.append((layout, title, subtitle))
+        histograms.append(histogram)
+        keys.append(kwargs.get("wild_type_key_in_tree"))
+        return _mark()
+
+    monkeypatch.setattr(story_views, "build_tree_persistence_figure", fake_figure)
+    inputs = SimpleNamespace(
+        vertex_count=3, persistence_table=pl.DataFrame({"a": [1, 2]})
+    )
+    label = "tree__thr=published_fdr=none_tree=nominal_hash=e6b7c141"
+    settings = {
+        "figures": {
+            "story_views": {
+                "main_render_trees": ["published"],
+                "main_render_histogram": False,
+            }
+        }
+    }
+    outputs = {
+        output.stem: output
+        for output in story_views.tree_persistence_outputs(
+            {"nominal": {label: inputs}}, settings, "annotated"
+        )
+    }
+    combined = outputs[
+        "tree_persistence_combined__thr=published_fdr=none_tree=nominal_style=annotated"
+    ]
+    # The two-row file has no main render of its own (its root heading is stripped).
+    assert outputs[
+        "tree_persistence__thr=published_fdr=none_tree=nominal_style=annotated"
+    ].main is None
+    assert combined.main is not None
+    combined.build()  # the titled twin: today's heading
+    combined.main()  # the main render: no title, no subtitle
+    assert drawn[0][0] == "encoded" and drawn[0][1] and drawn[0][2]
+    assert drawn[1] == ("encoded", None, None)
+    # The main render has no histogram; the titled twin keeps it.
+    assert histograms == [True, False]
+    # The main render keys the wild type under the tree; the titled twin keeps the diagram key.
+    assert keys == [False, True]
+
+
+def test_a_nominal_tree_outside_the_main_render_list_keeps_one_render(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        story_views, "build_tree_persistence_figure", lambda *a, **k: _mark()
+    )
+    inputs = SimpleNamespace(
+        vertex_count=3, persistence_table=pl.DataFrame({"a": [1, 2]})
+    )
+    label = "tree__thr=published_fdr=by_q=0.05_tree=nominal_hash=e6b7c141"
+    settings = {"figures": {"story_views": {"main_render_trees": ["published"]}}}
+    assert all(
+        output.main is None
+        for output in story_views.tree_persistence_outputs(
+            {"nominal": {label: inputs}}, settings, "annotated"
+        )
+    )
+
+
 def test_bootstrap_band_outputs_are_a_stops_and_a_synonymous_file(
     monkeypatch,
 ) -> None:
@@ -711,14 +797,20 @@ def test_tree_persistence_encoded_draws_teal_leaves_and_a_teal_diagram_marker(
         and layer["mark"].get("color") == palette.SYNONYMOUS_TEAL
     ]
     assert len(teal) == 1 and not _green_points(diagram)
-    # The key: grey triangle peak, then a teal filled circle for synonymous.
-    glyphs = {
-        layer["mark"]["text"]: layer["mark"]["color"]
+    # The key: grey triangle peak, then a teal circle for synonymous (the key symbol; the drawn markers are triangles).
+    glyphs = [
+        (layer["mark"]["text"], layer["mark"]["color"])
         for layer in diagram.to_dict()["layer"]
         if layer["mark"]["type"] == "text" and layer["mark"]["text"] in {"▲", "●", "×"}
-    }
-    assert glyphs == {"▲": palette.PEAK_GREY, "●": palette.SYNONYMOUS_TEAL}
-    assert _diagram_texts(diagram) == ["peak", "●", "synonymous"]
+    ]
+    assert glyphs == [("▲", palette.PEAK_GREY), ("●", palette.SYNONYMOUS_TEAL)]
+    texts = [
+        layer["mark"]["text"]
+        for layer in diagram.to_dict()["layer"]
+        if layer["mark"]["type"] == "text" and layer["mark"]["text"] not in {"▲", "★", "●"}
+    ]
+    assert [re.sub(r" \(\d+\)$", "", t) for t in texts] == ["peaks", "synonymous", "wild type"]
+    assert all(re.search(r" \(\d+\)$", t) for t in texts if t != "wild type")
 
 
 def test_encoded_diagram_triangles_take_the_trees_cross_size(monkeypatch) -> None:
@@ -787,3 +879,223 @@ def test_band_encoded_is_one_nominal_row_and_one_band_row_with_both_encodings(
     assert calls["legends"][0]["synonymous"] and calls["legends"][0]["stop_codon"]
     assert len(chart.vconcat) == 2
     assert calls["panels"] == [(True, "encoded"), (False, "encoded")]
+
+
+def _legend_texts(diagram) -> list[str]:
+    return [
+        layer["mark"]["text"]
+        for layer in diagram.to_dict()["layer"]
+        if layer["mark"]["type"] == "text"
+        and isinstance(layer["mark"].get("text"), str)
+        and layer["mark"]["text"] not in {"▲", "▼", "★", "×", "●"}
+    ]
+
+
+def test_combined_view_has_one_key_with_counts_of_the_drawn_markers(monkeypatch) -> None:
+    # P1 is a synonymous leaf and a stop-codon peak; P2 is neither. The tree draws a
+    # wild-type star that is not a peak, so the merged key still names the wild type.
+    data = _plot_data()
+    nodes = data.node_table.with_columns(
+        pl.Series("has_stop_codon", [False, False, True, False])
+    )
+    chart, calls = _patched_view(
+        monkeypatch,
+        "annotated",
+        "encoded",
+        _PlotData(data.edge_table, data.edge_segment_table, nodes),
+    )
+    # The tree draws no key of its own and no "WT" text: the diagram's key is the only one.
+    assert calls[0]["annotation_key"] is False
+    diagram = chart.vconcat[0].hconcat[1].vconcat[1]
+    texts = _legend_texts(diagram)
+    assert texts == ["peaks (2)", "synonymous (1)", "≥1 stop (1)", "wild type"]
+    assert calls[0]["wild_type_label"] is False
+    # The counts are the markers drawn: two peak triangles' worth of pairs, one teal
+    # synonymous marker and one stop cross.
+    layers = diagram.to_dict()["layer"]
+    teal_markers = [
+        layer
+        for layer in layers
+        if layer["mark"]["type"] == "point"
+        and layer["mark"].get("color") == palette.SYNONYMOUS_TEAL
+    ]
+    assert len(teal_markers) == 1
+    glyphs = [
+        (layer["mark"]["text"], layer["mark"]["color"])
+        for layer in layers
+        if layer["mark"]["type"] == "text" and layer["mark"]["text"] in {"▲", "×", "●"}
+    ]
+    assert ("●", palette.SYNONYMOUS_TEAL) in glyphs
+
+
+def test_two_row_view_keeps_its_two_keys_and_strings(monkeypatch) -> None:
+    chart, calls = _patched_view(monkeypatch, "annotated", "rows")
+    # The tree keys stay, so the two-row layout still has its own wild-type entry.
+    assert all(call.get("annotation_key", True) is True for call in calls)
+    stops_row, synonymous_row = chart.vconcat
+    assert _diagram_texts(stops_row.hconcat[1].vconcat[1]) == ["peaks"]
+    assert _diagram_texts(synonymous_row.hconcat[1]) == ["synonymous"]
+
+
+def test_combined_view_key_has_no_wild_type_entry_when_the_tree_draws_no_star(
+    monkeypatch,
+) -> None:
+    chart, _ = _patched_view(monkeypatch, "annotated", "encoded", star=False)
+    diagram = chart.vconcat[0].hconcat[1].vconcat[1]
+    assert "wild type" not in _legend_texts(diagram)
+
+
+def test_combined_main_render_keys_the_wild_type_under_the_tree_not_in_the_diagram(
+    monkeypatch,
+) -> None:
+    data = _plot_data()
+    nodes = data.node_table.with_columns(
+        pl.Series("has_stop_codon", [False, False, True, False])
+    )
+    plot = _PlotData(data.edge_table, data.edge_segment_table, nodes)
+    chart, calls = _patched_view(
+        monkeypatch, "annotated", "encoded", plot, wild_type_key_in_tree=True
+    )
+    # The tree carries the key, with the wild-type entry alone and no "WT" text.
+    assert calls[0]["annotation_key"] is True
+    assert calls[0]["key_stop_codon"] is False
+    assert calls[0]["wild_type_label"] is False
+    # The diagram's key keeps peak, synonymous and the stop codon, with their counts.
+    diagram = chart.vconcat[0].hconcat[1].vconcat[1]
+    assert _legend_texts(diagram) == ["peaks (2)", "synonymous (1)", "≥1 stop (1)"]
+    assert "★" not in [
+        layer["mark"]["text"]
+        for layer in diagram.to_dict()["layer"]
+        if layer["mark"]["type"] == "text"
+    ]
+
+
+def test_combined_main_render_draws_no_wild_type_key_without_a_star(monkeypatch) -> None:
+    # "Key shown whenever the star is drawn": the tree's own key is a no-op without one
+    # (``tree_chart`` draws the entry only where a star is), and the diagram names none.
+    chart, _ = _patched_view(
+        monkeypatch, "annotated", "encoded", star=False, wild_type_key_in_tree=True
+    )
+    diagram = chart.vconcat[0].hconcat[1].vconcat[1]
+    assert "wild type" not in _legend_texts(diagram)
+
+
+def test_combined_twin_keeps_the_wild_type_in_the_diagram_key(monkeypatch) -> None:
+    chart, calls = _patched_view(monkeypatch, "annotated", "encoded")
+    assert calls[0]["annotation_key"] is False
+    diagram = chart.vconcat[0].hconcat[1].vconcat[1]
+    assert "wild type" in _legend_texts(diagram)
+
+
+def test_combined_main_render_wild_type_key_takes_the_diagram_legend_font_size(
+    monkeypatch,
+) -> None:
+    from dubanevics2026topological.figures import _charts
+
+    # The diagram key reads ``persistence_legend_font_size`` (14 shipped); the
+    # tree's wild-type key is set in that size, glyph and label alike.
+    chart, calls = _patched_view(
+        monkeypatch, "annotated", "encoded", wild_type_key_in_tree=True
+    )
+    rendering = calls[0]["_rendering"]
+    assert rendering["annotation_legend_font_size"] == 15  # legend_font_size fallback
+    tree_key = _charts.annotation_legend(200, 200, rendering, stop_codon=False).to_dict()
+    sizes = {layer["mark"]["fontSize"] for layer in tree_key["layer"]}
+    diagram = _charts.persistence_legend_layers(
+        200, 200, rendering, valley=False, synonymous=True, encoded=True
+    )
+    diagram_sizes = {layer.to_dict()["mark"]["fontSize"] for layer in diagram}
+    assert sizes == diagram_sizes == {15}
+    # With the shipped font size the two agree on it too.
+    shipped = {"persistence_legend_font_size": 14}
+    monkeypatch.setattr(view, "tree_chart", lambda *a, **k: calls.append({"_rendering": a[4]}) or _mark())
+    view.build_tree_persistence_figure(
+        _inputs(),
+        {"figures": {"d10": {"tree_persistence": {"histogram_height": 70}}}},
+        "annotated",
+        title="t",
+        subtitle="s",
+        layout="encoded",
+        wild_type_key_in_tree=True,
+        rendering_overrides=shipped,
+    )
+    assert calls[-1]["_rendering"]["annotation_legend_font_size"] == 14
+
+
+# --- left-histogram variants ---------------------------------------------------------
+
+
+def test_left_histogram_puts_the_vertical_histogram_left_of_the_tree(monkeypatch) -> None:
+    chart, calls = _patched_view(
+        monkeypatch, "annotated", "encoded", left_histogram=True
+    )
+    spec = chart.to_dict()
+
+    def find_row(node):
+        if isinstance(node, dict):
+            if "hconcat" in node and isinstance(node["hconcat"][0], dict) and "hconcat" in node["hconcat"][0]:
+                return node
+            for value in node.values():
+                found = find_row(value)
+                if found:
+                    return found
+        elif isinstance(node, list):
+            for value in node:
+                found = find_row(value)
+                if found:
+                    return found
+        return None
+
+    row = find_row(spec)
+    assert row is not None
+    left, diagram = row["hconcat"]
+    histogram, tree = left["hconcat"]
+    # Horizontal bars with the count axis reversed: the full-graph figure's histogram.
+    assert histogram["mark"]["orient"] == "horizontal"
+    assert histogram["encoding"]["x"]["scale"]["reverse"] is True
+    assert histogram["width"] == 45
+    # The histogram owns the fitness axis: no top histogram, no spacer above the tree.
+    assert left["spacing"] == 0
+    assert len(calls) == 1
+
+
+def test_left_histogram_off_keeps_the_top_histogram(monkeypatch) -> None:
+    chart, _ = _patched_view(monkeypatch, "annotated", "encoded")
+    assert "'orient': 'horizontal'" not in str(chart.to_dict())
+
+
+def test_left_histogram_outputs_follow_the_configured_trees(monkeypatch) -> None:
+    seen: list[bool] = []
+
+    def fake_figure(inputs, settings, style, *, left_histogram=False, **kwargs):
+        seen.append(left_histogram)
+        return _mark()
+
+    monkeypatch.setattr(story_views, "build_tree_persistence_figure", fake_figure)
+    inputs = SimpleNamespace(
+        vertex_count=3, persistence_table=pl.DataFrame({"a": [1, 2]})
+    )
+    labels = {
+        "tree__thr=published_fdr=none_tree=nominal_hash=e6b7c141": inputs,
+        "tree__graph=full_tree=nominal_hash=e6b7c141": inputs,
+    }
+    settings = {"figures": {"story_views": {"left_histogram_trees": ["published"]}}}
+    stems = []
+    for output in story_views.tree_persistence_outputs(
+        {"nominal": labels}, settings, "annotated"
+    ):
+        stems.append(output.stem)
+        output.build()
+    extra = [s for s in stems if s.startswith("tree_persistence_combined_left_histogram__")]
+    assert extra == [
+        "tree_persistence_combined_left_histogram__thr=published_fdr=none_tree=nominal_style=annotated"
+    ]
+    assert seen.count(True) == 1
+    # The vanilla style draws no leaf kinds and gets no variant.
+    assert not [
+        o
+        for o in story_views.tree_persistence_outputs(
+            {"nominal": labels}, settings, "vanilla"
+        )
+        if "left_histogram" in o.stem
+    ]

@@ -68,7 +68,7 @@ OUTPUT_AT_IMPORT = OUTPUT
 
 
 ANALYSIS_VARIANT_AT_IMPORT = (
-    os.environ.get("FITNESSTREE_ANALYSIS_VARIANT", "").strip() or None
+    os.environ.get("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "").strip() or None
 )
 
 
@@ -114,8 +114,17 @@ def main(
     context: Any | None = None,
 ) -> int:
     from ..results import add_run_context_arguments
+    from ..retired_environment import (
+        RetiredEnvironmentError,
+        check_retired_environment,
+    )
 
-    parser = argparse.ArgumentParser(prog="fitnesstree-build")
+    try:
+        check_retired_environment()
+    except RetiredEnvironmentError as error:
+        raise SystemExit(str(error)) from error
+
+    parser = argparse.ArgumentParser(prog="dubanevics2026topological-build")
     add_run_context_arguments(parser)
     parser.add_argument("command", choices=tuple(COMMANDS))
     parser.add_argument(
@@ -246,13 +255,13 @@ def main(
 
         load_dotenv(ROOT / ".env", override=False)
         package = sys.modules[__package__]
-        env_root = os.environ.get("FITNESSTREE_OUTPUT_ROOT", "output").strip() or "output"
+        env_root = os.environ.get("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", "output").strip() or "output"
         env_path = Path(env_root)
         package.OUTPUT_AT_IMPORT = (
             env_path if env_path.is_absolute() else ROOT / env_path
         ).resolve()
         package.ANALYSIS_VARIANT_AT_IMPORT = (
-            os.environ.get("FITNESSTREE_ANALYSIS_VARIANT", "").strip() or None
+            os.environ.get("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "").strip() or None
         )
         from ..results import parse_run_context
 

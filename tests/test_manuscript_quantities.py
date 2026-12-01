@@ -3486,3 +3486,17 @@ def test_the_cached_scan_loader_turns_a_stale_scan_into_not_found(monkeypatch) -
 def test_the_scan_keys_are_in_the_manuscript_order() -> None:
     assert set(SCAN_ROWS) <= set(mq.MANUSCRIPT_ORDER)
     assert [k for k in mq.MANUSCRIPT_ORDER if k in SCAN_ROWS] == SCAN_ROWS
+
+
+def test_required_paper_rows_all_have_a_producer():
+    """The production guard only requires keys the registry can emit.
+
+    The full graph has no functional threshold by design, so its functional count
+    and functional-threshold rows must not be required.
+    """
+    required = mq.paper_quantity_keys()
+    assert required <= set(mq.MANUSCRIPT_ORDER)
+    assert "full_graph.functional_count" not in required
+    assert "thresholds.full_functional.value" not in required
+    assert "published_graph.functional_count" in required
+    assert "thresholds.candidate_functional.value" in required

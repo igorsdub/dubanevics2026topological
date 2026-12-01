@@ -19,7 +19,7 @@ from ._charts import (
     tree_histogram_settings,
 )
 from ._top_histogram import count_axis_limit
-from .labels import state_label
+from ..labels import state_label
 from .palette import THRESHOLD_GREY
 
 ROWS = (

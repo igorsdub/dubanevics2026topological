@@ -12,14 +12,12 @@ from typing import Any
 import altair as alt
 import numpy as np
 import polars as pl
-from topographer.topology import build_tree_metrics
 
 from dubanevics2026topological.analysis.manifold_graph_tree import (
     ManifoldGraphTreeConstruction,
     scalar_value,
 )
 from dubanevics2026topological.figures.palette import INK_GREY
-from ._branch_count_style import branch_count_opacity
 from ._charts import _legend_entry_layers, dashed_threshold_rule_style
 
 FIGURE_ID = "graph_tree_persistence"
@@ -27,11 +25,12 @@ _TREE_Y_DOMAIN = (-0.03, 1.05)
 _HEIGHT_TITLE = "Fitness"
 _PERSISTENCE_X_TITLE = "Fitness at death"
 _PERSISTENCE_Y_TITLE = "Fitness at birth"
-# No valley markers (GLOSSARY, Figure marker rules): the global minimum has no
-# entry, so it falls back to the plain circle of a regular vertex.
+# Peak, saddle and valley markers (GLOSSARY, Figure marker rules): the global
+# minimum is the valley, a triangle-down on the Graph and Tree rows.
 _EVENT_SHAPES = {
     "maximum": "triangle-up",
     "split_saddle": "diamond",
+    "minimum": "triangle-down",
 }
 
 
@@ -357,6 +356,7 @@ def build_graph_tree_persistence_panels(
         appearance,
         show_fitness_axis=show_fitness_axis,
         show_death_axis=show_death_axis,
+        tree_nodes=data.tree_nodes,
     )
     return {
         "graph": graph,
@@ -650,9 +650,9 @@ def _tree_chart(
 
 
 def _graph_legend_layers(appearance: dict[str, Any], width: int) -> list[alt.Chart]:
-    """Peak and saddle key at the top right of the graph panel (no valley entry)."""
+    """Peak, saddle and valley key at the top right of the graph panel."""
     font_size = int(appearance.get("legend_font_size", 15))
-    entries = [("▲", "peak"), ("◆", "saddle")]
+    entries = [("▲", "peak"), ("◆", "saddle"), ("▼", "valley")]
     inset = int(appearance.get("legend_inset", 8))
     key_width = 14 + math.ceil(0.55 * font_size * max(len(label) for _, label in entries))
     x = width - inset - key_width
@@ -672,13 +672,14 @@ def _persistence_chart(
     *,
     show_fitness_axis: bool = True,
     show_death_axis: bool = True,
+    tree_nodes: tuple[dict[str, Any], ...] = (),
 ) -> alt.LayerChart:
-    """Birth-death panel: alive peaks slide with the threshold, closed peaks stay.
+    """Birth-death panel: a point appears once its pair is dead, at (death, birth).
 
-    Every marker is filled and outlined in a darker shade of its own colour (no hollow
-    markers; the peak that appears at a stage is filled like the others). An alive peak is filled in its lineage colour; a closed
-    peak, merged or the global peak paired with the global minimum, is filled in
-    ``persistence_dead_color``.
+    A peak still alive at the threshold has no point. A dead point (a merged peak,
+    or the global peak closed at the global minimum) copies the marker of that
+    peak's node on the Tree row (``tree_nodes``): the same shape, fill, outline,
+    size and opacity, so a reader can match each diagram point to its tree peak.
     """
     ticks = _height_ticks(construction)
     low, high = _height_domain(ticks)
@@ -704,46 +705,26 @@ def _persistence_chart(
     )
     x_encoding = alt.X("x:Q", scale=scale, axis=x_axis)
     y_encoding = alt.Y("y:Q", scale=scale, axis=y_axis)
-    lineage_colors = {
-        "left_peak": str(appearance["left_peak_color"]),
-        "right_peak": str(appearance["right_peak_color"]),
-    }
-    fallback_colour = str(appearance["inactive_color"])
-    count_by_peak = getattr(construction.tree, "branch_counts", None)
-    if count_by_peak is None:
-        metrics = build_tree_metrics(construction.tree).branch_table
-        # Reduced-tree indices differ from augmented-layout indices.
-        reduced_graph = construction.tree.graph
-        count_by_peak = {
-            str(reduced_graph.get_node_data(int(row["source_tree_node_index"]))["vertex_id"]):
-            int(row["branch_vertex_count"])
-            for row in metrics.iter_rows(named=True)
-        }
-    count_domain = (1.0, float(max(count_by_peak.values(), default=1)))
+    tree_node_by_id = {str(node["sample_id"]): node for node in tree_nodes}
     filled_rows = []
     for event in construction.persistence_events(threshold):
-        lineage = lineage_colors.get(event.peak_name, fallback_colour)
-        row = {
-            "peak_name": event.peak_name,
-            "sample_id": event.birth_sample_id,
-            "birth": event.birth,
-            "death": event.death,
-            "alive": event.alive,
-            "y": event.birth,
-            "count_opacity": branch_count_opacity(
-                count_by_peak[event.birth_sample_id], appearance, count_domain
-            ),
-        }
         if event.alive:
-            row = {**row, "x": float(threshold), "color": lineage}
-        else:
-            row = {
-                **row,
-                "x": event.death,
-                "color": str(appearance["persistence_dead_color"]),
-            }
+            continue
+        node = tree_node_by_id[event.birth_sample_id]
         filled_rows.append(
-            {**row, "outline_color": _outline_color(row["color"], appearance)}
+            {
+                "peak_name": event.peak_name,
+                "sample_id": event.birth_sample_id,
+                "birth": event.birth,
+                "death": event.death,
+                "x": event.death,
+                "y": event.birth,
+                "shape": node["shape"],
+                "color": node["color"],
+                "outline_color": node["outline_color"],
+                "size": node["size"],
+                "opacity": node["opacity"],
+            }
         )
     diagonal = (
         alt.Chart(alt.Data(values=[{"x": low, "y": low}, {"x": high, "y": high}]))
@@ -759,17 +740,15 @@ def _persistence_chart(
     tooltip = ["sample_id:N", "peak_name:N", "birth:Q", "death:Q"]
     filled_chart = (
         alt.Chart(alt.Data(values=filled_rows))
-        .mark_point(
-            filled=True,
-            shape=_EVENT_SHAPES["maximum"],
-            size=float(appearance["persistence_marker_size"]),
-            strokeWidth=_outline_width(appearance),
-        )
+        .mark_point(filled=True, strokeWidth=_outline_width(appearance))
         .encode(
             x=x_encoding,
             y=y_encoding,
-            color=alt.value(INK_GREY),
-            opacity=alt.Opacity("count_opacity:Q", scale=None, legend=None),
+            shape=alt.Shape("shape:N", scale=None),
+            color=alt.Color("color:N", scale=None, legend=None),
+            stroke=alt.Stroke("outline_color:N", scale=None, legend=None),
+            opacity=alt.Opacity("opacity:Q", scale=None, legend=None),
+            size=alt.Size("size:Q", scale=None, legend=None),
             tooltip=tooltip,
         )
     )

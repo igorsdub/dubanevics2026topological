@@ -53,8 +53,8 @@ wheels = [
 
 [[package]]
 name = "barseqfit"
-version = "0.2.0"
-source = { git = "https://github.com/oist/barseqfit.git?tag=v0.2.0#73f4976806dac5d64b5fef0f5bae48ffcdecb16d" }
+version = "0.2.1"
+source = { git = "https://github.com/oist/barseqfit.git?tag=v0.2.1#93cff0bf121625f850ecdb2f4ca0a7d7e67f1fc9" }
 dependencies = [
     { name = "numpy" },
     { name = "polars" },
@@ -273,7 +273,7 @@ wheels = [
 
 [[package]]
 name = "dubanevics2026topological"
-version = "1.0.2"
+version = "1.0.3"
 source = { editable = "." }
 dependencies = [
     { name = "barseqfit" },
@@ -297,7 +297,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "barseqfit", git = "https://github.com/oist/barseqfit.git?tag=v0.2.0" },
+    { name = "barseqfit", git = "https://github.com/oist/barseqfit.git?tag=v0.2.1" },
     { name = "joblib", specifier = ">=1.6.0" },
     { name = "marimo", specifier = ">=0.10" },
     { name = "matplotlib", specifier = ">=3.8" },
@@ -305,7 +305,7 @@ requires-dist = [
     { name = "scikit-learn", specifier = ">=1.5" },
     { name = "scipy", specifier = ">=1.13" },
     { name = "statsmodels", specifier = ">=0.14" },
-    { name = "topographer", extras = ["plotting"], git = "https://github.com/oist/topographer.git?tag=v0.5.0" },
+    { name = "topographer", extras = ["plotting"], git = "https://github.com/oist/topographer.git?tag=v0.5.1" },
     { name = "tqdm", specifier = ">=4.66" },
     { name = "watchfiles", specifier = ">=0.21" },
 ]
@@ -1842,8 +1842,8 @@ wheels = [
 
 [[package]]
 name = "topographer"
-version = "0.5.0"
-source = { git = "https://github.com/oist/topographer.git?tag=v0.5.0#7db1562f05840b1b4f5447facdbda921fb609fe3" }
+version = "0.5.1"
+source = { git = "https://github.com/oist/topographer.git?tag=v0.5.1#d62f610650303f73070b82ad16d878c502790d8b" }
 dependencies = [
     { name = "numpy" },
     { name = "polars" },

@@ -1,4 +1,4 @@
-"""Three-variant graph comparison: Papkou point estimates, Papkou + FDR 5%, Topographer + FDR 5%.
+"""Three-variant graph comparison: Papkou point estimates, Papkou-FDR 5%, Topographer-FDR 5%.
 
 Builds each prepared graph through ``prepare_clamped_landscape`` /
 ``prepare_candidate_landscape`` (the established construction), then records the
@@ -51,11 +51,11 @@ def _fingerprints(network) -> tuple[list[str], str, str]:
 
 
 def _settings_for(variant: str) -> dict:
-    os.environ["FITNESSTREE_ANALYSIS_VARIANT"] = variant
+    os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"] = variant
     try:
         return load_settings()
     finally:
-        del os.environ["FITNESSTREE_ANALYSIS_VARIANT"]
+        del os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"]
 
 
 def main() -> None:

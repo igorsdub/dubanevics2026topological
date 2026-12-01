@@ -213,9 +213,19 @@ def _check_summary(
 
 
 def _distance_panel(
-    draw_stats: pl.DataFrame, verdict: dict[str, Any], rendering: dict[str, Any]
+    draw_stats: pl.DataFrame,
+    verdict: dict[str, Any],
+    rendering: dict[str, Any],
+    *,
+    draws: str | None = None,
+    quantile_text: str | None = None,
 ) -> Any:
-    """Overlay the real and flat histograms on one x axis, legend above."""
+    """Overlay the real and flat histograms on one x axis, legend above.
+
+    ``draws`` (the registry's display text of the draw count) is printed directly under
+    the legend as ``draws_note_template``; ``quantile_text`` (the configured band
+    quantile) labels the dashed rule as ``rule_label_template`` beside the line.
+    """
     bins = int(rendering.get("bottleneck_bins", 40))
     both = np.concatenate(
         [condition_bottleneck(draw_stats, name) for name in ("real", "flat")]
@@ -304,7 +314,45 @@ def _distance_panel(
             tooltip=[alt.Tooltip("bin_start:Q", title=f"Radius ({quantile} quantile)")],
         )
     )
-    return alt.layer(bars, rule).properties(
+    layers = [bars, rule]
+    rule_color = str(rendering.get("rule_color", EMPHASIS_BLACK))
+    if quantile_text is not None:
+        label = str(rendering.get("rule_label_template", "{band_quantile} quantile")).format(
+            band_quantile=quantile_text
+        )
+        layers.append(
+            alt.Chart(marker.with_columns(pl.lit(label).alias("label")))
+            .mark_text(
+                align="left",
+                baseline="middle",
+                dx=4,
+                color=rule_color,
+                fontSize=font_size,
+            )
+            .encode(
+                x=x_axis,
+                y=alt.value(float(rendering.get("rule_label_y", 62))),
+                text="label:N",
+            )
+        )
+    if draws is not None:
+        from .bootstrap_band_quantile_scan import draws_note_text
+
+        note = draws_note_text(rendering, draws)
+        if note is not None:
+            # Two legend rows (font size plus Vega's 2 px row padding) under the inset.
+            note_y = float(rendering.get("legend_inset", 2)) + 2 * (font_size + 2) + 2
+            layers.append(
+                alt.Chart(pl.DataFrame({"note": [note]}))
+                .mark_text(
+                    align="left",
+                    baseline="top",
+                    color=rule_color,
+                    fontSize=float(rendering.get("draws_note_font_size", font_size)),
+                )
+                .encode(x=alt.value(legend_x), y=alt.value(note_y), text="note:N")
+            )
+    return alt.layer(*layers).properties(
         width=panel_width,
         height=int(rendering.get("histogram_height", 100)),
     )
@@ -443,7 +491,15 @@ def build_bootstrap_global_stability_figure(
         for line in wrap_phrases([text.format(**shown) for text in block], wrap)
     ]
     font_size = int(rendering.get("font_size", 10))
-    panels = [_distance_panel(cached.draw_stats, verdict, rendering)]
+    panels = [
+        _distance_panel(
+            cached.draw_stats,
+            verdict,
+            rendering,
+            draws=str(shown["draws"]) if shown["draws"] else None,
+            quantile_text=str(shown["band_quantile"]),
+        )
+    ]
     if show_diagram:
         panels.append(
             _diagram_panel(diagram_points(cached.hills), verdict, rendering)

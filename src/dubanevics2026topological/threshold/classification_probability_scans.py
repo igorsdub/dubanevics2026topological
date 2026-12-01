@@ -44,13 +44,13 @@ from scipy.stats import norm
 
 from dubanevics2026topological.analysis import OUTPUT, ROOT
 from dubanevics2026topological.analysis.git_stamp import git_stamp
+from dubanevics2026topological.retired_environment import check_retired_environment
 
 from . import functional_classification as fc
-from . import reference_drift
 
 # Default paths
 STAGE_NAME = "classification-probability-scans"
-PROCESSED_ROOT = Path(os.environ.get("FITNESSTREE_PROCESSED_ROOT") or ROOT / "data" / "processed")
+PROCESSED_ROOT = Path(os.environ.get("DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT") or ROOT / "data" / "processed")
 DEFAULT_SOURCE_PATH = PROCESSED_ROOT / "growth_rates" / "growth_rates.parquet"
 DEFAULT_OUTPUT_DIR = OUTPUT / "analysis" / "classification_probability_scans"
 # processed/classification/<variant> holds the BY table of that variant's cutoff.
@@ -1625,30 +1625,6 @@ def publish_classification(
     return published
 
 
-def check_reference_drift(
-    source_path: Path, published: Mapping[str, Path], output_dir: Path
-) -> None:
-    """Warn, and report deltas when a reference copy exists, if a table differs from the original run."""
-    hashes = reference_drift.reference_hashes()
-    reference_drift.check_drift(
-        source_path,
-        label="growth_rates",
-        reference_sha256=hashes["growth_rates_sha256"],
-        reference_pattern="growth_rates.parquet",
-        report_dir=output_dir,
-    )
-    for variant, cutoff in VARIANT_CUTOFFS.items():
-        for table in sorted(Path(published[variant]).glob("fdr_classification_*.parquet")):
-            reference_drift.check_drift(
-                table,
-                label=f"classification_{cutoff}",
-                reference_sha256=hashes[f"classification_{cutoff}_sha256"],
-                reference_pattern=f"fdr_classification_*_cutoff={cutoff}_method=by_q=*.parquet",
-                report_dir=output_dir,
-                class_column="fdr_class",
-            )
-
-
 def run_pipeline(
     source_path: Path = DEFAULT_SOURCE_PATH,
     output_dir: Path = DEFAULT_OUTPUT_DIR,
@@ -2246,7 +2222,6 @@ def run_pipeline(
         json.dump(provenance, f, indent=2)
 
     published = publish_classification(output_dir, processed_root)
-    check_reference_drift(source_path, published, output_dir)
 
     # Durable delivery bundles in gitignored workspace directories (.context and delivery)
     bundle_name = "classification_probability_scans_bundle.zip"
@@ -2271,6 +2246,7 @@ def run_pipeline(
 
 def main() -> None:
     """CLI entrypoint."""
+    check_retired_environment()
     print("Running classification probability scans pipeline...")
     result = run_pipeline()
     print("Completed successfully.")

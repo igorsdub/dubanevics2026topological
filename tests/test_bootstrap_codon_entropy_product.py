@@ -316,3 +316,88 @@ def test_load_bootstrap_codon_entropy_product_raises_on_tampered_hash(monkeypatc
 
     with pytest.raises(MissingProductError, match="stale|Missing or stale"):
         sfi.load_bootstrap_codon_entropy_product(ctx)
+
+
+def test_codon_input_hashes_use_only_the_slot_and_name_a_missing_file(tmp_path):
+    from dubanevics2026topological.build import bootstrap_codon_entropy_product as product
+    from dubanevics2026topological.simplification import bootstrap_smoothed_tree as bst
+
+    context = RunContext(root=tmp_path, output_root=tmp_path / "output", env={})
+    slot = bst.cache_dir(context)
+    names = ("hills.parquet", "draw_stats.parquet", "summary.json", "provenance.json")
+    slot.mkdir(parents=True)
+    for name in names[:-1]:
+        (slot / name).write_bytes(name.encode())
+    with pytest.raises(FileNotFoundError, match="provenance.json"):
+        product._bootstrap_inputs(context)
+    (slot / "provenance.json").write_bytes(b"record")
+    before = product._bootstrap_inputs(context)
+    assert set(before) == {f"bootstrap_smoothed_tree/{name}" for name in names}
+    # the published checkpoint folder (machine-specific record included) never enters
+    published = tmp_path / "output" / "checkpoints" / "bootstrap_smoothed_tree" / "key=x"
+    published.mkdir(parents=True)
+    (published / "provenance.json").write_bytes(b"machine")
+    (published / "hills.parquet").write_bytes(b"other")
+    assert product._bootstrap_inputs(context) == before
+
+
+def test_codon_input_hashes_restore_the_slot_through_the_checkpoint_reader(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from dubanevics2026topological.analysis import clamped_cache
+    from dubanevics2026topological.build import bootstrap_codon_entropy_product as product
+
+    context = RunContext(root=tmp_path, output_root=tmp_path / "output", env={})
+    calls = []
+    monkeypatch.setattr(product, "load_settings", lambda **kwargs: {"s": 1})
+    monkeypatch.setattr(clamped_cache, "cache_dirs", lambda context: (tmp_path / "comparison",))
+    monkeypatch.setattr(product, "bootstrap_checkpoint_dir", lambda context: tmp_path / "bootstrap")
+    monkeypatch.setattr(product, "_comparison_inputs", lambda context: {"c": "1"})
+    monkeypatch.setattr(product, "_bootstrap_inputs", lambda context: {"b": "2"})
+    monkeypatch.setattr(
+        product,
+        "load_cached_bootstrap_smoothed_tree",
+        lambda **kwargs: calls.append(kwargs) or SimpleNamespace(),
+    )
+    assert product._codon_entropy_input_hashes(context) == {"comparison/c": "1", "bootstrap/b": "2"}
+    assert calls == [{"settings": {"s": 1}, "context": context, "lock": False}]
+
+
+def _input_errors():
+    from dubanevics2026topological.simplification.bootstrap_smoothed_tree import StaleCheckpointError
+    from dubanevics2026topological.simplification.checkpoint_identity import AmbiguousCheckpointError
+
+    return [FileNotFoundError, StaleCheckpointError, AmbiguousCheckpointError]
+
+
+@pytest.mark.parametrize("error", _input_errors())
+def test_loader_turns_input_errors_into_a_missing_product_error(monkeypatch, error):
+    from dubanevics2026topological.build import saved_figure_inputs as sfi
+    from dubanevics2026topological.results import MissingProductError
+
+    def fail(_context):
+        raise error("no inputs")
+
+    monkeypatch.setattr(
+        "dubanevics2026topological.build.bootstrap_codon_entropy_product._codon_entropy_input_hashes",
+        fail,
+    )
+    with pytest.raises(MissingProductError, match="bootstrap-codon-entropy-product"):
+        sfi.load_bootstrap_codon_entropy_product(RunContext())
+
+
+@pytest.mark.parametrize("error", [ValueError, RuntimeError])
+def test_loader_lets_other_errors_propagate_unchanged(monkeypatch, error):
+    from dubanevics2026topological.build import saved_figure_inputs as sfi
+
+    def fail(_context):
+        raise error("busy lock or config error")
+
+    monkeypatch.setattr(
+        "dubanevics2026topological.build.bootstrap_codon_entropy_product._codon_entropy_input_hashes",
+        fail,
+    )
+    with pytest.raises(error, match="busy lock or config error"):
+        sfi.load_bootstrap_codon_entropy_product(RunContext())

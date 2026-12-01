@@ -26,9 +26,10 @@ PREVIOUS_FIGURE_IDS = (
     "full_tree_persistence_vertical_histogram",
     "full_tree_fitness_landmarks",
     "full_join_tree",
-    "study_tree_persistence_metrics",
-    "study_tree_persistence_biology",
+    "published_tree_persistence_metrics",
+    "published_tree_persistence_biology",
     "candidate_tree_bootstrap_biology",
+    "candidate_tree_bootstrap_biology_left_histogram",
     "bootstrap_tree_histogram",
     "bootstrap_codon_entropy",
     "bootstrap_global_stability",
@@ -63,6 +64,9 @@ PREVIOUS_FIGURE_IDS = (
     "peak_pair_matrices",
     "peak_pair_hamming_fitness_scatter",
     "peak_pair_direct_via_saddle_scatter",
+    "peak_pair_distances_combined",
+    "stop_codon_fitness_by_position",
+    "stop_codon_fitness_grid",
 )
 
 
@@ -221,7 +225,7 @@ def variant_build(tmp_path, monkeypatch):
     )
     specs = tuple(
         replace(
-            replace(spec, inputs=frozenset(), notebook=None),
+            replace(spec, inputs=frozenset(), notebook=None, render_main=None),
             render=lambda inputs, settings, variant, spec=spec: (
                 rendered.append((spec.figure_id, variant)) or _Chart()
             ),
@@ -357,7 +361,7 @@ def test_keep_going_reports_render_and_partial_format_failures(
         def broken(*args):
             raise ValueError("render failed")
 
-        first = replace(first, render=broken)
+        first = replace(first, render=broken, render_main=None)
         monkeypatch.setattr(build, "FIGURE_SPECS", (first, second))
     else:
         original_render = build._render_one
@@ -407,7 +411,7 @@ def test_keep_going_invalidates_old_record_after_render_failure(
     def broken(*args):
         raise ValueError("failed rerender")
 
-    monkeypatch.setattr(build, "FIGURE_SPECS", (replace(first, render=broken), second))
+    monkeypatch.setattr(build, "FIGURE_SPECS", (replace(first, render=broken, render_main=None), second))
     assert not build.build_figures_keep_going(
         ["two_variants"], variants=["vanilla"], force=True, context=context
     )
@@ -607,8 +611,10 @@ def test_real_spec_render_reaches_real_builder() -> None:
     inputs = {"saved_figure_inputs": {"peak_panels": panels}}
     chart = spec.render(inputs, _settings(), "vanilla")
     rendered = chart.to_dict()
-    assert len(rendered["hconcat"]) == 2
-    assert all(len(column["vconcat"]) == 2 for column in rendered["hconcat"])
+    # The 2x2 grid with the legend row under it.
+    grid = rendered["vconcat"][0]
+    assert len(grid["hconcat"]) == 2
+    assert all(len(column["vconcat"]) == 2 for column in grid["hconcat"])
     # Each variant's own table is plotted.
     for variant in panels:
         plotted = rendered["datasets"][f"{variant}_measurements"]
@@ -672,7 +678,8 @@ def test_manifold_figure_records_own_dependencies_not_split_analysis(
     analysis_dir.mkdir(parents=True)
     (analysis_dir / "manifold_graph_tree.py").write_text("# source\n")
     spec = next(
-        replace(spec, inputs=frozenset(), notebook=None, render=lambda *a: _Chart())
+        replace(spec, inputs=frozenset(), notebook=None, render=lambda *a: _Chart(),
+            render_main=None)
         for spec in registry.FIGURE_SPECS
         if spec.figure_id == "graph_tree_persistence"
     )
@@ -713,7 +720,8 @@ def test_tree_comparison_record_tracks_its_own_config(tmp_path, monkeypatch) -> 
     from dubanevics2026topological import build
 
     spec = next(
-        replace(s, inputs=frozenset(), notebook=None, render=lambda *a: _Chart())
+        replace(s, inputs=frozenset(), notebook=None, render=lambda *a: _Chart(),
+            render_main=None)
         for s in registry.FIGURE_SPECS
         if s.figure_id == "tree_comparison"
     )
@@ -766,6 +774,7 @@ def test_tree_comparison_record_records_saved_products_with_layout_ids(
             inputs=frozenset({"comparison"}),
             notebook=None,
             render=lambda *a: _Chart(),
+            render_main=None,
         )
         for s in registry.FIGURE_SPECS
         if s.figure_id == "tree_comparison"
@@ -855,7 +864,6 @@ def test_only_the_unnumbered_bootstrap_figures_are_opt_in() -> None:
     # The bootstrap tree histogram is no longer numbered, so it is opt-in.
     opt_in = {f for f in BOOTSTRAP_FIGURES if not registry.get_spec(f).default}
     assert opt_in == {
-        "candidate_tree_bootstrap_biology",
         "bootstrap_band_quantile_scan",
         "bootstrap_tree_histogram",
     }
@@ -1053,11 +1061,12 @@ def test_graph_codon_entropy_is_a_default_family() -> None:
 _FAMILY_OF_STEM = {
     "tree_persistence": "tree_persistence",
     "tree_persistence_combined": "tree_persistence",
+    "tree_persistence_combined_left_histogram": "tree_persistence",
     "bootstrap_stops": "bootstrap_band",
     "bootstrap_synonymous": "bootstrap_band",
     "bootstrap_combined": "bootstrap_band",
     "graph_codon_entropy_fullpublished": "graph_codon_entropy",
-    "papkou2023_fitness_and_se_barseqfit_agreement": "papkou_agreement",
+    "fitness_and_se_barseqfit_agreement": "papkou_agreement",
 }
 
 
@@ -1085,3 +1094,84 @@ def test_every_manuscript_source_resolves_to_a_default_figure() -> None:
             not_default.append(figure_id)
     assert unresolved == []
     assert not_default == []
+
+
+def test_a_figure_with_a_main_render_writes_it_to_canonical_and_its_twin_to_titled(
+    variant_build, tmp_path, monkeypatch
+) -> None:
+    from dubanevics2026topological.output_paths import figure_path
+
+    class Tagged:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def save(self, path, *, format, **kwargs):
+            Path(path).write_text(self.tag)
+
+    peak = replace(
+        registry.get_spec("peak_uncertainty"),
+        inputs=frozenset(),
+        notebook=None,
+        render=lambda *a: Tagged("twin: headings, no letters"),
+        render_main=lambda *a: Tagged("main: no headings, letters"),
+    )
+    monkeypatch.setattr(build, "FIGURE_SPECS", (peak,))
+    build.build_figures(("peak_uncertainty",))
+    main = figure_path(tmp_path, "peak_uncertainty", ext="svg")
+    twin = figure_path(tmp_path, "peak_uncertainty", ext="svg", titled=True)
+    assert main.read_text() == "main: no headings, letters"
+    assert twin.read_text() == "twin: headings, no letters"
+    assert twin.parent == main.parent / "titled" and twin.name == main.name
+
+
+def test_a_main_render_drops_the_variant_footer_and_its_twin_keeps_it(
+    variant_build, tmp_path, monkeypatch
+) -> None:
+    from dubanevics2026topological.output_paths import figure_path
+
+    footers: dict[str, object] = {}
+
+    class Tagged:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def save(self, path, *, format, **kwargs):
+            Path(path).write_text(self.tag)
+
+    def record(chart, target, format_name, *, png_dpi=300, footer=None):
+        footers[chart.tag] = footer
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        Path(target).write_text(chart.tag)
+
+    spec = replace(
+        registry.get_spec("peak_uncertainty"),
+        inputs=frozenset(),
+        notebook=None,
+        render=lambda *a: Tagged("twin"),
+        render_main=lambda *a: Tagged("main"),
+    )
+    monkeypatch.setattr(build, "FIGURE_SPECS", (spec,))
+    monkeypatch.setattr(build, "_render_one", record)
+    monkeypatch.setattr(
+        build, "variant_figure_footer", lambda *a, **k: ["line one", "line two"]
+    )
+    build.build_figures(("peak_uncertainty",))
+    # The shipped default (``main_render_footer = false``): the main render carries none.
+    assert footers == {"main": None, "twin": ["line one", "line two"]}
+    assert figure_path(tmp_path, "peak_uncertainty", ext="svg").exists()
+
+
+def test_the_main_render_footer_switch_and_the_shipped_default() -> None:
+    import tomllib
+
+    root = Path(__file__).resolve().parents[1]
+    shipped = tomllib.loads((root / "config/figures.toml").read_text("utf-8"))
+    assert shipped["rendering"]["main_render_footer"] is False
+    footer = ["a", "b"]
+    off = {"figures": {"rendering": {"main_render_footer": False}}}
+    on = {"figures": {"rendering": {"main_render_footer": True}}}
+    assert build.main_render_footer(off, footer, main=True) is None
+    assert build.main_render_footer(on, footer, main=True) == footer
+    assert build.main_render_footer(off, footer, main=False) == footer
+    assert build.main_render_footer({"figures": {}}, footer, main=True) is None
+    assert build.main_render_footer(off, None, main=False) is None

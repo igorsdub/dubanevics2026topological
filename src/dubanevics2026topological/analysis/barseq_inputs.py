@@ -14,6 +14,11 @@ from typing import Any
 import polars as pl
 from dotenv import load_dotenv
 
+from ..retired_environment import (
+    BARSEQ_EXPORT_ENV,
+    CONFIG_BARSEQ_EXPORT_NAME,
+    check_retired_environment,
+)
 from . import ROOT
 
 ENV_FILE = ROOT / ".env"
@@ -46,7 +51,8 @@ def load_barseq_export(
     The folder comes from ``context.barseq_export_dir`` if set, else from the
     environment variable named by ``analysis.<section>.barseq_export_env``
     (the contrast stage by default; ``sequence_growth_rates`` names the same
-    variable). A ``.env`` file in the repository root supplies it when the
+    variable; the shipped value, the retired ``PAPKOU2023_BARSEQ_EXPORT``, stands
+    for ``BARSEQFIT_EXPORT``). A ``.env`` file in the repository root supplies it when the
     shell has not already exported it.
     """
     if context is not None:
@@ -62,7 +68,12 @@ def load_barseq_export(
             )
     else:
         load_dotenv(ENV_FILE, override=False)
+        check_retired_environment()
         env_name = settings["analysis"][section]["barseq_export_env"]
+        # The configured value is identity (it is fingerprinted) and keeps the old
+        # name; the variable actually read is BARSEQFIT_EXPORT.
+        if env_name == CONFIG_BARSEQ_EXPORT_NAME:
+            env_name = BARSEQ_EXPORT_ENV
         value = os.environ.get(env_name, "").strip()
         if not value:
             raise ValueError(

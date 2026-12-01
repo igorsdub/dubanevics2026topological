@@ -28,7 +28,7 @@ def _():
         load_current_manuscript_quantities,
     )
 
-    FIGURE_ID = "study_tree_persistence_metrics"
+    FIGURE_ID = "published_tree_persistence_metrics"
     settings = load_settings()
     # The labels are read from the manuscript quantity registry.
     analysis = {

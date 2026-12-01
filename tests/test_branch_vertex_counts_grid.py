@@ -81,7 +81,7 @@ def test_the_grid_is_published_left_candidate_right_nominal_above_by_below() -> 
     titles = [[cell["title"]["text"] for cell in row] for row in _cells(spec)]
     assert titles == [
         ["Papkou", "Topographer"],
-        ["Papkou + FDR", "Topographer + FDR"],
+        ["Papkou-FDR", "Topographer-FDR"],
     ]
     assert spec["title"]["text"] == "Branch vertex counts, four graphs"
 
@@ -91,8 +91,8 @@ def test_each_panel_writes_its_branch_total_inside_the_plot() -> None:
     branches = {
         "Papkou": 10,
         "Topographer": 13,
-        "Papkou + FDR": 6,
-        "Topographer + FDR": 5,
+        "Papkou-FDR": 6,
+        "Topographer-FDR": 5,
     }
     for row in _cells(spec):
         for cell in row:

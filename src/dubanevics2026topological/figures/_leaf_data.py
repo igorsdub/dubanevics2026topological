@@ -20,7 +20,7 @@ from typing import Any
 import polars as pl
 
 from ._charts import padded_scalar_domain, wild_type_identities
-from .labels import graph_label, state_label
+from ..labels import graph_label, state_label
 
 # Landscape key and heading of each graph the leaf figures cover, by ID slug.
 GRAPHS: dict[str, tuple[str, str]] = {
@@ -50,7 +50,7 @@ BAND_STATES = {"published": "published_by_band", "candidate": "reflected_by_band
 
 
 def band_heading(slug: str) -> str:
-    """Heading of a slug's band-simplified tree, ``Papkou + FDR, bootstrapped``."""
+    """Heading of a slug's band-simplified tree, ``Papkou-FDR, bootstrapped``."""
     return state_label(BAND_STATES[slug])
 
 

@@ -6,9 +6,13 @@ Rendering writes each figure once under its stable stem in
 (``config/manuscript.toml``) and copies those files, never re-rendering:
 
 - a numbered entry goes to ``<section>/fig<number>_<desc>.png`` (``main`` or
-  ``supplementary``) and its titled twin to ``titled/<section>/``;
+  ``supplementary``); a supplementary entry's titled twin goes to
+  ``titled/supplementary/``, while a main-text figure's titled twin stays unnumbered,
+  only as ``canonical/titled/<source>.png``;
 - an external entry (a Google Slides panel) is read from
   ``external/<desc>.png`` and goes to the same places;
+- an entry with section "canonical" and a source (no number) keeps that render
+  in ``canonical/`` only (rendered and tracked, unnumbered, no copy);
 - every canonical render no numbered entry claims goes to ``exploratory/``
   under its canonical stem (titled twins to ``titled/exploratory/``).
 
@@ -21,7 +25,8 @@ numbering stays complete while figures are still being made.
 Tables follow the same scheme: ``[[table]]`` entries of the manuscript map copy
 ``output/tables/canonical/<source>.<ext>`` (csv, html, md and the json sidecar)
 to ``output/tables/<section>/tab<number>_<desc>.<ext>`` and write
-``output/tables/manifest.csv``. There is no exploratory shelf for tables.
+``output/tables/manifest.csv`` (the listing without byte hashes). There is no
+exploratory shelf for tables.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SECTIONS = ("main", "supplementary", "exploratory")
+SECTIONS = ("main", "supplementary", "exploratory", "canonical")
 OUTPUT_DIRECTORIES = (
     "main",
     "supplementary",
@@ -44,6 +49,9 @@ OUTPUT_DIRECTORIES = (
     "titled/exploratory",
 )
 MANIFEST_COLUMNS = ("number", "section", "desc", "source", "variant", "path", "sha256")
+# The table manifest lists the copies without byte hashes: a rebuilt table changes its
+# bytes, and nothing reads the hashes.
+TABLE_MANIFEST_COLUMNS = MANIFEST_COLUMNS[:-1]
 
 _DESC = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)*$")
 _NUMBER = {"main": re.compile(r"^[1-9][0-9]*$"), "supplementary": re.compile(r"^S[1-9][0-9]*$")}
@@ -157,6 +165,8 @@ def _validate(entries: list[Entry]) -> None:
             numbers.add(entry.number)
         elif entry.section == "main":
             raise ValueError(f"{label}: a main figure needs a number")
+        if entry.section == "canonical" and (entry.number is not None or entry.external):
+            raise ValueError(f"{label}: a canonical unnumbered entry has no number and is not external")
         if entry.external and entry.source is not None:
             raise ValueError(f"{label}: an external figure has no source")
         if not entry.external and entry.source is None and entry.status != "planned":
@@ -199,6 +209,9 @@ def name_outputs(figures_root: Path, entries: list[Entry]) -> NamingResult:
 
     claimed: set[str] = set()
     for entry in entries:
+        if entry.section == "canonical" and entry.source and entry.status != "planned":
+            # Canonical but unnumbered: stays in canonical/ only, not on the exploratory shelf.
+            claimed.add(entry.source)
         if entry.name is None:
             continue
         if entry.status == "planned":
@@ -219,6 +232,10 @@ def name_outputs(figures_root: Path, entries: list[Entry]) -> NamingResult:
             ]
             source_label = entry.source
         for variant, origin in variants:
+            if variant == "titled" and entry.section == "main":
+                # A main-text figure's titled twin is unnumbered: no titled/main copy
+                # (a copy from an earlier run is removed as stale below).
+                continue
             prefix = Path("titled") if variant == "titled" else Path()
             target = figures_root / prefix / entry.section / f"{entry.name}.png"
             if not origin.is_file():
@@ -279,7 +296,6 @@ def name_tables(tables_root: Path, entries: list[TableEntry]) -> NamingResult:
                     "source": str(entry.source),
                     "variant": extension,
                     "path": target.relative_to(tables_root).as_posix(),
-                    "sha256": _sha256(target),
                 }
             )
     for section in TABLE_SECTIONS:
@@ -291,7 +307,7 @@ def name_tables(tables_root: Path, entries: list[TableEntry]) -> NamingResult:
                 stale.unlink()
                 result.removed.append(stale)
     with (tables_root / "manifest.csv").open("w", newline="") as stream:
-        writer = csv.DictWriter(stream, fieldnames=MANIFEST_COLUMNS)
+        writer = csv.DictWriter(stream, fieldnames=TABLE_MANIFEST_COLUMNS)
         writer.writeheader()
         writer.writerows(result.rows)
     return result

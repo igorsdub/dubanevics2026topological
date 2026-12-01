@@ -7,13 +7,13 @@ import os
 # Test defaults must not depend on paths or variants exported by a batch job.
 # Clear them before importing the package, which caches some values at import.
 _ENV_OVERRIDES = (
-    "FITNESSTREE_OUTPUT_ROOT",
-    "FITNESSTREE_ANALYSIS_VARIANT",
-    "FITNESSTREE_RAW_DIR",
-    "FITNESSTREE_PROCESSED_ROOT",
-    "FITNESSTREE_BOOTSTRAP_CHUNK_DIR",
-    "FITNESSTREE_FONT_DIR",
-    "FITNESSTREE_FDR_POOLED_ROOT",
+    "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT",
+    "DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT",
+    "DUBANEVICS2026TOPOLOGICAL_RAW_DIR",
+    "DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT",
+    "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR",
+    "DUBANEVICS2026TOPOLOGICAL_FONT_DIR",
+    "DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT",
 )
 for _name in _ENV_OVERRIDES:
     os.environ.pop(_name, None)
@@ -81,10 +81,10 @@ def _shipped_classification(
 ):
     """Resolve the shipped ``data/processed/...`` ``input_dir`` against the synthetic root.
 
-    Through ``FITNESSTREE_PROCESSED_ROOT``, so a subprocess a test starts sees it too.
+    Through ``DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT``, so a subprocess a test starts sees it too.
     """
     monkeypatch.setenv(
-        "FITNESSTREE_PROCESSED_ROOT", str(_synthetic_classification_root / "data" / "processed")
+        "DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT", str(_synthetic_classification_root / "data" / "processed")
     )
 
 

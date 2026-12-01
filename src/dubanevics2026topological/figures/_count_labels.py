@@ -158,13 +158,18 @@ def count_label_font_size(rendering: dict[str, Any]) -> int:
 
 
 def count_label_text(count: int) -> str:
-    """Return a branch vertex count as label text, thousands separated."""
+    """Return a whole count (a branch vertex count, a peak or sequence count) as label text, thousands separated."""
     return f"{int(count):,}"
 
 
 def fixed_label_text(value: float, digits: int) -> str:
     """Return a threshold as label text with ``digits`` decimals."""
     return f"{float(value):.{digits}f}"
+
+
+def signed_fixed_label_text(value: float, digits: int) -> str:
+    """Return ``fixed_label_text`` with a true minus sign (U+2212), as the axis labels print it."""
+    return fixed_label_text(value, digits).replace("-", "\u2212")
 
 
 def general_label_text(value: float) -> str:
@@ -394,7 +399,10 @@ def marker_boxes(
         for row in table.iter_rows(named=True):
             px, py = geometry.to_pixels(float(row["x"]), float(row["y"]))
             boxes.append((px - star, py - star, px + star, py + star))
-            if "marker_label" in table.columns:
+            # The "WT" text reserves room only where the figure draws it.
+            if "marker_label" in table.columns and rendering.get(
+                "wild_type_label", True
+            ):
                 width = estimate_text_width(str(row["marker_label"]), font)
                 right = px + marker.label_dx
                 boxes.append(

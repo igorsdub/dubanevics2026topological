@@ -272,7 +272,7 @@ def _patch_build(monkeypatch, tmp_path, rendered):
     stage = tmp_path / "src/dubanevics2026topological/analysis"
     stage.mkdir(parents=True)
     (stage / "bootstrap_band_quantile_scan.py").write_text("# stage")
-    for name in ("scan.parquet", "survival.parquet"):
+    for name in ("peaks_by_band_quantile.parquet", "peaks_by_threshold.parquet"):
         (tmp_path / name).write_bytes(b"table")
     spec = next(s for s in registry.FIGURE_SPECS if s.figure_id == fig.FIGURE_ID)
     fake = dataclasses.replace(
@@ -306,7 +306,7 @@ def _patch_build(monkeypatch, tmp_path, rendered):
     monkeypatch.setattr(
         scan_stage,
         "scan_paths",
-        lambda context=None: (tmp_path / "scan.parquet", tmp_path / "survival.parquet"),
+        lambda context=None: (tmp_path / "peaks_by_band_quantile.parquet", tmp_path / "peaks_by_threshold.parquet"),
     )
     monkeypatch.setattr(build, "FIGURE_DIR", tmp_path / "figures")
     monkeypatch.setattr(build, "RECORD_DIR", tmp_path / "figures/.records")

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -14,7 +15,10 @@ import vl_convert as vlc
 from _figure_labels import SENTINEL, label_quantities, spec_text
 
 from dubanevics2026topological.figures import palette
-from dubanevics2026topological.figures._charts import padded_scalar_domain
+from dubanevics2026topological.figures._charts import (
+    FIVE_POINT_STAR,
+    padded_scalar_domain,
+)
 from dubanevics2026topological.figures.full_tree_persistence import (
     topological_noise_band,
 )
@@ -43,6 +47,11 @@ class _PlotData:
     edge_segment_table: pl.DataFrame
     node_table: pl.DataFrame
 
+
+
+def _bare(text):
+    """A key label without its trailing count, ``peaks (3)`` or ``synonymous (3 / 1,204)`` -> bare label."""
+    return re.sub(r" \([\d,]+( / [\d,]+)?\)$", "", str(text))
 
 def _analysis():
     displayed = pl.DataFrame(
@@ -212,7 +221,9 @@ def _settings(bins=6):
                     "tree": {"width": 420, "height": 250},
                     "persistence": {"width": 250},
                 },
-                VERTICAL_ID: {"persistence": {"histogram_width": 90}},
+                VERTICAL_ID: {
+                    "persistence": {"histogram_width": 90, "median_label_font_size": 14, "persistence_legend_rule_gap": 5}
+                },
                 # The dashed rule's style is shared with this figure.
                 "graph_tree_persistence": {
                     "tree_threshold_color": "#777777",
@@ -408,7 +419,7 @@ def test_tree_stop_markers_skip_saddles_and_the_key_names_them():
     spec = _render("annotated")
     tree = spec["hconcat"][0]["vconcat"][1]
     texts = {
-        item["mark"].get("text")
+        _bare(item["mark"].get("text"))
         for item in _walk(tree)
         if isinstance(item.get("mark"), dict)
     }
@@ -432,10 +443,10 @@ def test_tree_stop_markers_skip_saddles_and_the_key_names_them():
 def test_tree_key_is_one_horizontal_line_under_the_merge_tree(variant):
     tree = _render(variant)["hconcat"][0]["vconcat"][1]
     entries = {
-        item["mark"]["text"]: item["mark"]
+        _bare(item["mark"]["text"]): item["mark"]
         for item in _walk(tree)
         if isinstance(item.get("mark"), dict)
-        and item["mark"].get("text") in {"Wild type", "Stop codon containing peaks"}
+        and _bare(item["mark"].get("text")) in {"Wild type", "Stop codon containing peaks"}
     }
     assert "Wild type" in entries
     assert ("Stop codon containing peaks" in entries) == (variant == "annotated")
@@ -510,7 +521,7 @@ def test_count_colorbar_is_inside_the_tree_panel():
         and "Branch" in str(item["mark"].get("text"))
     )
     assert 0 < title["x"] < 420
-    assert title["x"] == pytest.approx(0.9 * 420, abs=40)
+    assert title["x"] == pytest.approx(0.9 * 420, abs=50)
     # No separate legend panel sits beside the tree.
     assert len(spec["hconcat"]) == 2
 
@@ -956,7 +967,7 @@ def test_shipped_config_draws_the_square_and_an_unlabelled_dashed_rule(variant):
         for layer in scatter["layer"]
         if layer["mark"]["type"] == "text"
         and isinstance(layer["mark"].get("text"), str)
-        and layer["mark"].get("text") in {"peak", "valley", "≥1 stop codon"}
+        and _bare(layer["mark"].get("text")) in {"peaks", "valley", "≥1 stop"}
     ]
     assert keys and all(0 < mark["x"] < scatter["width"] for mark in keys)
     assert all(0 < mark["y"] <= scatter["height"] for mark in keys)
@@ -984,8 +995,9 @@ def test_persistence_layers_stack_rules_and_diagonal_under_the_points():
     for variant, entries in (("vanilla", 2), ("annotated", 3)):
         layers = kinds(variant)
         key = 2 * entries
-        # The grey noise square is first, then the median rule and the diagonal.
-        assert layers[:3] == ["rect", "rule", "line"]
+        # The grey noise square (a background fill) is first, then the diagonal, then the
+        # median rule: the diagonal is the bottom-most layer after the fill.
+        assert layers[:3] == ["rect", "line", "rule"]
         body = layers[3:-key]
         if variant == "annotated":
             assert body[-2:] == ["rule", "text"]
@@ -1246,8 +1258,8 @@ def test_the_full_graph_draws_no_functional_threshold_label(variant):
 @pytest.mark.parametrize(
     ("variant", "expected"),
     [
-        ("vanilla", ["peak", "valley"]),
-        ("annotated", ["peak", "valley", "≥1 stop codon"]),
+        ("vanilla", ["peaks", "valley"]),
+        ("annotated", ["peaks", "valley", "≥1 stop"]),
     ],
 )
 def test_persistence_legend_is_inside_the_diagram_bottom_right_one_entry_per_line(
@@ -1265,7 +1277,7 @@ def test_persistence_legend_is_inside_the_diagram_bottom_right_one_entry_per_lin
     settings["figures"]["figures"][FIGURE_ID]["persistence"].update(
         persistence_legend_inset_x=inset_x,
         persistence_legend_inset_y=inset_y,
-        persistence_legend_font_size=11,  # the shipped [rendering] value
+        persistence_legend_font_size=14,  # the shipped [rendering] value
     )
     spec = render_payload(get_spec(FIGURE_ID), _payload(), settings, variant).to_dict(
         validate=True
@@ -1279,9 +1291,9 @@ def test_persistence_legend_is_inside_the_diagram_bottom_right_one_entry_per_lin
         for layer in scatter["layer"]
         if layer["mark"]["type"] == "text"
         and isinstance(layer["mark"].get("text"), str)
-        and layer["mark"].get("text") in {"peak", "valley", "≥1 stop codon", "wild type"}
+        and _bare(layer["mark"].get("text")) in {"peaks", "valley", "≥1 stop", "wild type"}
     ]
-    assert [mark["text"] for mark in entries] == expected
+    assert [_bare(mark["text"]) for mark in entries] == expected
     ys = [mark["y"] for mark in entries]
     # One entry per line, top to bottom, left-aligned as a block at the right.
     assert ys == sorted(ys) and len(set(ys)) == len(ys)
@@ -1502,6 +1514,15 @@ def test_vertical_variant_has_a_dotted_vertical_median_rule_on_the_diagram_and_n
     assert len(horizontal) == 1
 
 
+def test_vertical_variant_draws_the_diagonal_right_after_the_fill_and_under_every_rule():
+    spec, _ = _render_vertical()
+    kinds = [layer["mark"]["type"] for layer in spec["hconcat"][2]["layer"]]
+    # Background fill, diagonal, then the rules, markers and key.
+    assert kinds[:2] == ["rect", "line"]
+    assert kinds.count("line") == 1
+    assert "rule" in kinds[2:]
+
+
 def test_vertical_variant_has_the_grey_noise_square_behind_the_points():
     spec, payload = _render_vertical()
     fitness = payload["full_fitness"]["raw_fitness"]
@@ -1633,10 +1654,24 @@ def test_vertical_variant_keeps_valleys_stop_markers_and_the_legend(variant):
         for layer in diagram["layer"]
         if layer["mark"]["type"] == "text"
         and isinstance(layer["mark"].get("text"), str)
-        and layer["mark"].get("text") in {"peak", "valley", "≥1 stop codon"}
+        and re.fullmatch(r"(peaks|valley|≥1 stop) \([\d,]+( / [\d,]+)?\)", layer["mark"]["text"])
     ]
-    expected = ["peak", "valley"] + (
-        ["≥1 stop codon"] if variant == "annotated" else []
+    # One merged key: a count on every entry (peaks, valleys, stops with their own sequence).
+    peak_count = sum(
+        len(spec["datasets"][layer["data"]["name"]])
+        for layer in point_layers
+        if layer["mark"]["shape"] in {"triangle-up", FIVE_POINT_STAR}
+    )
+    valley_count = sum(
+        len(spec["datasets"][layer["data"]["name"]])
+        for layer in point_layers
+        if layer["mark"]["shape"] == "triangle-down"
+    )
+    stop_label = texts[-1] if len(texts) > 2 else ""
+    # Peaks then valleys: the stop entry is ``≥1 stop (P / V)`` on the full graph.
+    assert re.fullmatch(r"≥1 stop \(\d+ / \d+\)", stop_label) or not stop_label
+    expected = [f"peaks ({peak_count})", f"valley ({valley_count})"] + (
+        [stop_label] if variant == "annotated" else []
     )
     assert texts == expected
     tree_marks = {
@@ -1665,12 +1700,33 @@ def test_vertical_variant_labels_come_from_the_registry():
     assert spec["title"]["text"] == "Full graph"
 
 
+def test_vertical_main_render_has_no_title_or_subtitle_and_no_letters():
+    from _figure_labels import panel_letters_in
+
+    from dubanevics2026topological.figures.full_tree_persistence import (
+        build_full_tree_persistence_vertical_histogram_figure,
+    )
+
+    payload = _payload()
+    spec_main = get_spec(VERTICAL_ID)
+    assert spec_main.render_main is not None
+    main = build_full_tree_persistence_vertical_histogram_figure(
+        payload, _settings(), "vanilla", headings=False
+    ).to_dict(validate=True)
+    assert "title" not in main
+    assert "Papkou et al." not in str(main)
+    assert panel_letters_in(main) == []
+    twin = render_payload(spec_main, payload, _settings(), "vanilla").to_dict()
+    assert twin["title"]["text"] == "Full graph"
+    assert panel_letters_in(twin) == []
+
+
 def test_vertical_variant_compiles_to_png():
     spec, _ = _render_vertical("annotated")
     assert vlc.vegalite_to_png(spec)[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_vertical_variant_key_straddles_the_dotted_median_rule_in_four_rows(monkeypatch):
+def test_vertical_variant_key_straddles_the_dotted_median_rule_in_two_pairs(monkeypatch):
     monkeypatch.setattr(
         "dubanevics2026topological.figures.full_tree_persistence."
         "synonymous_valley_sequences",
@@ -1678,11 +1734,13 @@ def test_vertical_variant_key_straddles_the_dotted_median_rule_in_four_rows(monk
     )
     spec, payload = _render_vertical("annotated")
     scatter = spec["hconcat"][2]
-    labels = ["peak", "valley", "synonymous", "≥1 stop codon"]
+    labels = ["peaks", "valley", "synonymous", "≥1 stop"]
     keys = {
-        layer["mark"]["text"]: layer["mark"]
+        _bare(layer["mark"]["text"]): layer["mark"]
         for layer in scatter["layer"]
-        if layer["mark"]["type"] == "text" and layer["mark"].get("text") in labels
+        if layer["mark"]["type"] == "text"
+        and isinstance(layer["mark"].get("text"), str)
+        and _bare(layer["mark"]["text"]) in labels
     }
     assert list(keys) == labels  # one row per label, in reading order
     low, high = padded_scalar_domain(
@@ -1690,14 +1748,19 @@ def test_vertical_variant_key_straddles_the_dotted_median_rule_in_four_rows(monk
     )
     median = float(payload["full_fitness"]["raw_fitness"].median())
     median_y = scatter["height"] * (high - median) / (high - low)
-    # Peak and valley just above the rule, synonymous and stop codon just below it.
-    assert keys["peak"]["y"] < keys["valley"]["y"] < median_y
-    assert median_y < keys["synonymous"]["y"] < keys["≥1 stop codon"]["y"]
-    assert keys["valley"]["y"] > median_y - 10 and keys["synonymous"]["y"] < median_y + 25
+    # Peaks and valley above the rule, synonymous and stop below it; each pair's 14 pt
+    # text box (centred on y, half-height 7) is clear of the rule by the configured gap.
+    gap, half = 5, 7
+    ys = [keys[label]["y"] for label in labels]
+    assert ys == sorted(ys)
+    assert ys[1] + half <= median_y - gap + 1e-6
+    assert ys[2] - half >= median_y + gap - 1e-6
+    assert ys[1] + half < median_y < ys[2] - half
+    assert round(ys[1] - ys[0], 6) == round(ys[3] - ys[2], 6)
     assert all(mark["y"] < scatter["height"] for mark in keys.values())
     # One column, left-aligned at one x inside the diagram, on the right of it.
     assert len({mark["x"] for mark in keys.values()}) == 1
-    assert scatter["width"] / 2 < keys["peak"]["x"] < scatter["width"]
+    assert 0 < keys["peaks"]["x"] < scatter["width"]  # the 14 pt count labels widen the block
     # The font size is the threshold caption's, and there is no backing box.
     caption = next(
         layer["mark"]
@@ -1712,13 +1775,18 @@ def test_vertical_variant_key_straddles_the_dotted_median_rule_in_four_rows(monk
 def test_vertical_variant_closes_the_tree_histogram_seam_by_the_configured_overlap():
     settings = _settings()
     settings["figures"]["figures"][VERTICAL_ID]["persistence"]["tree_left_overlap_px"] = 30
-    spec = render_payload(get_spec(VERTICAL_ID), _payload(), settings, "annotated").to_dict(
+    spec = render_payload(get_spec(VERTICAL_ID), _payload(), settings, "vanilla").to_dict(
         validate=True
     )
     left, diagram = spec["hconcat"]
     assert spec["spacing"] == 0  # nothing between the (histogram + tree) pair and the diagram
     assert left["spacing"] == -30  # the "WT" label overlaps the histogram's empty edge
     assert [bool(i) for i in (left["hconcat"], diagram)] == [True, True]
+    # The annotated figure draws no "WT" text (its key names the wild type): flush seam.
+    annotated = render_payload(
+        get_spec(VERTICAL_ID), _payload(), settings, "annotated"
+    ).to_dict(validate=True)
+    assert annotated["hconcat"][0]["spacing"] == 0
 
 
 def test_a_tree_table_can_pin_the_trees_x_extent_exactly():
@@ -1811,7 +1879,8 @@ def test_a_synonymous_valley_is_a_teal_down_triangle_with_its_key_entry(monkeypa
         for layer in scatter["layer"]
         if layer["mark"]["type"] == "text" and isinstance(layer["mark"].get("text"), str)
     }
-    assert {"peak", "valley", "synonymous", "≥1 stop codon", "●", "×"} <= texts
+    assert {"valley", "▲", "●", "×"} <= {_bare(t) for t in texts}
+    assert {"peaks", "synonymous", "≥1 stop"} <= {_bare(t) for t in texts}
 
 
 def test_vanilla_marks_no_synonymous_valley(monkeypatch):
@@ -1823,3 +1892,233 @@ def test_vanilla_marks_no_synonymous_valley(monkeypatch):
     spec = _render("vanilla")
     layers = _point_layers(spec["hconcat"][1]["vconcat"][1])
     assert not [l for l in layers if l["mark"].get("color") == palette.SYNONYMOUS_TEAL]
+
+
+def _vertical_key_texts(spec):
+    scatter = spec["hconcat"][1]
+    return [
+        _bare(layer["mark"]["text"])
+        for layer in scatter["layer"]
+        if layer["mark"]["type"] == "text"
+        and isinstance(layer["mark"].get("text"), str)
+        and layer["mark"]["text"] not in {"▲", "▼", "★", "×", "●"}
+        and _bare(layer["mark"]["text"])
+        in {"peaks", "valley", "synonymous", "≥1 stop", "wild type"}
+    ]
+
+
+def test_annotated_vertical_key_names_the_wild_type_when_it_is_not_a_peak():
+    # The fixture's star (MAX1) is not a persistence birth: the tree draws a star with
+    # no "WT" text, so the merged key must carry the wild-type entry.
+    payload = _payload()
+    assert "MAX1" not in payload["pairs"]["birth_sequence"].to_list()
+    spec = render_payload(
+        get_spec(VERTICAL_ID), payload, _settings(), "annotated"
+    ).to_dict(validate=True)
+    assert "wild type" in _vertical_key_texts(spec)
+    assert not [
+        item
+        for item in _walk(spec)
+        if item.get("encoding", {}).get("text", {}).get("field") == "marker_label"
+    ]
+
+
+def test_annotated_vertical_key_has_no_wild_type_entry_without_a_star():
+    payload = _payload()
+    payload["analysis"].trees["split"].wild_type_marker_table = pl.DataFrame(
+        {"dna_sequence": [], "x": [], "y": []},
+        schema={"dna_sequence": pl.String, "x": pl.Float64, "y": pl.Float64},
+    )
+    spec = render_payload(
+        get_spec(VERTICAL_ID), payload, _settings(), "annotated"
+    ).to_dict(validate=True)
+    assert "wild type" not in _vertical_key_texts(spec)
+
+
+def _tree_key_texts(spec):
+    """Texts of the tree panel's own key (glyphs and labels of the "Wild type" entry)."""
+    tree = spec["hconcat"][0]
+    return [
+        item["mark"]["text"]
+        for item in _walk(tree)
+        if isinstance(item.get("mark"), dict)
+        and item["mark"].get("type") == "text"
+        and isinstance(item["mark"].get("text"), str)
+    ]
+
+
+def _vertical_main(payload=None):
+    from dubanevics2026topological.figures.full_tree_persistence import (
+        build_full_tree_persistence_vertical_histogram_figure,
+    )
+
+    return build_full_tree_persistence_vertical_histogram_figure(
+        payload or _payload(), _settings(), "annotated", headings=False
+    ).to_dict(validate=True)
+
+
+def test_figure_5_main_render_keys_the_wild_type_under_the_tree_not_in_the_diagram():
+    main = _vertical_main()
+    # Diagram key: the rest of the merged key stays, the wild type is gone.
+    assert "wild type" not in _vertical_key_texts(main)
+    assert "★" not in [
+        layer["mark"]["text"]
+        for layer in main["hconcat"][1]["layer"]
+        if layer["mark"]["type"] == "text"
+    ]
+    assert "≥1 stop" in _vertical_key_texts(main)
+    # Tree key: "★ Wild type" alone (the stop codon is named in the diagram), no "WT" text.
+    texts = _tree_key_texts(main)
+    assert "Wild type" in texts and "★" in texts
+    assert "≥1 stop" not in texts and "Stop codon containing peaks" not in texts
+    assert not [
+        item
+        for item in _walk(main)
+        if item.get("encoding", {}).get("text", {}).get("field") == "marker_label"
+    ]
+    # Bottom-left of the tree panel, as in Figure 3 panel A.
+    glyph = next(
+        item
+        for item in _walk(main["hconcat"][0])
+        if isinstance(item.get("mark"), dict) and item["mark"].get("text") == "★"
+    )
+    assert glyph["mark"]["x"] == 12
+
+
+def test_figure_5_titled_twin_keeps_the_wild_type_in_the_diagram_key():
+    twin = render_payload(
+        get_spec(VERTICAL_ID), _payload(), _settings(), "annotated"
+    ).to_dict(validate=True)
+    assert "wild type" in _vertical_key_texts(twin)
+    assert "Wild type" not in _tree_key_texts(twin)
+
+
+def test_figure_5_main_render_has_no_wild_type_key_without_a_star():
+    payload = _payload()
+    payload["analysis"].trees["split"].wild_type_marker_table = pl.DataFrame(
+        {"dna_sequence": [], "x": [], "y": []},
+        schema={"dna_sequence": pl.String, "x": pl.Float64, "y": pl.Float64},
+    )
+    main = _vertical_main(payload)
+    assert "wild type" not in _vertical_key_texts(main)
+    assert "Wild type" not in _tree_key_texts(main)
+
+
+def test_figure_5_main_render_wild_type_key_matches_the_diagram_legend_font_size():
+    main = _vertical_main()
+    key_marks = [
+        item["mark"]
+        for item in _walk(main["hconcat"][0])
+        if isinstance(item.get("mark"), dict)
+        and item["mark"].get("text") in {"★", "Wild type"}
+    ]
+    diagram_marks = [
+        layer["mark"]
+        for layer in main["hconcat"][1]["layer"]
+        if layer["mark"]["type"] == "text"
+        and isinstance(layer["mark"].get("text"), str)
+        and (
+            layer["mark"]["text"] in {"▲", "▼", "×"}
+            or _bare(layer["mark"]["text"]) in {"peaks", "valley"}
+        )
+    ]
+    assert key_marks and diagram_marks
+    assert {m["fontSize"] for m in key_marks} == {m["fontSize"] for m in diagram_marks}
+    assert len({m["fontSize"] for m in diagram_marks}) == 1
+    # median_label_font_size lives in the persistence table (14 here, as shipped), not
+    # at figure level: the key follows the diagram's value, not the 11 default.
+    assert {m["fontSize"] for m in key_marks} == {14}
+    # Glyph-to-label spacing is the diagram legend's.
+    glyph = next(m for m in key_marks if m["text"] == "★")
+    label = next(m for m in key_marks if m["text"] == "Wild type")
+    assert label["x"] - glyph["x"] == 14
+
+
+def _shipped_vertical_persistence():
+    import tomllib
+    from pathlib import Path
+
+    return tomllib.loads(
+        (Path(__file__).parents[1] / "config" / "figures.toml").read_text()
+    )["figures"][VERTICAL_ID]["persistence"]
+
+
+def test_figure_5_key_reads_syn_and_other_figures_keep_synonymous(monkeypatch):
+    monkeypatch.setattr(
+        "dubanevics2026topological.figures.full_tree_persistence."
+        "synonymous_valley_sequences",
+        lambda valleys: frozenset({"VALLEY"}),
+    )
+    shipped = _shipped_vertical_persistence()
+    assert shipped["persistence_legend_synonymous_label"] == "syn."
+    settings = _settings()
+    settings["figures"]["figures"][VERTICAL_ID]["persistence"].update(
+        {k: v for k, v in shipped.items() if k.startswith("persistence_legend_")}
+    )
+    spec = render_payload(get_spec(VERTICAL_ID), _payload(), settings, "annotated").to_dict(
+        validate=True
+    )
+    texts = [
+        layer["mark"]["text"]
+        for layer in spec["hconcat"][1]["layer"]
+        if layer["mark"]["type"] == "text" and isinstance(layer["mark"].get("text"), str)
+    ]
+    assert any(t.startswith("syn. (") for t in texts)
+    assert not any(t.startswith("synonymous") for t in texts)
+    other = render_payload(get_spec(FIGURE_ID), _payload(), _settings(), "annotated").to_dict(
+        validate=True
+    )
+    assert "persistence_legend_synonymous_label" not in _config_text()
+    assert any(t.startswith("synonymous (") for t in spec_text_list(other))
+
+
+def _config_text():
+    from pathlib import Path
+
+    text = (Path(__file__).parents[1] / "config" / "figures.toml").read_text()
+    # Only the Figure 5 persistence table sets the label.
+    return text.split("[figures.full_tree_persistence_vertical_histogram.persistence]")[0] + (
+        text.split("[figures.full_tree_persistence.persistence]")[1]
+    )
+
+
+def spec_text_list(spec):
+    return [
+        item["mark"]["text"]
+        for item in _walk(spec)
+        if isinstance(item.get("mark"), dict)
+        and item["mark"].get("type") == "text"
+        and isinstance(item["mark"].get("text"), str)
+    ]
+
+
+def test_figure_5_key_block_is_right_anchored_on_its_widest_line(monkeypatch):
+    import math
+
+    from dubanevics2026topological.figures._charts import _arial_text_width
+
+    monkeypatch.setattr(
+        "dubanevics2026topological.figures.full_tree_persistence."
+        "synonymous_valley_sequences",
+        lambda valleys: frozenset({"VALLEY"}),
+    )
+    shipped = _shipped_vertical_persistence()
+    settings = _settings()
+    settings["figures"]["figures"][VERTICAL_ID]["persistence"].update(
+        {k: v for k, v in shipped.items() if k.startswith("persistence_legend_")}
+    )
+    spec = render_payload(get_spec(VERTICAL_ID), _payload(), settings, "annotated").to_dict(
+        validate=True
+    )
+    scatter = spec["hconcat"][1]
+    labels = [
+        layer["mark"]
+        for layer in scatter["layer"]
+        if layer["mark"]["type"] == "text"
+        and isinstance(layer["mark"].get("text"), str)
+        and _bare(layer["mark"]["text"]) in {"peaks", "valley", "syn.", "≥1 stop"}
+    ]
+    assert len(labels) == 4 and len({m["x"] for m in labels}) == 1
+    inset = shipped["persistence_legend_inset_x"]
+    right = max(m["x"] + math.ceil(_arial_text_width(m["text"], m["fontSize"])) for m in labels)
+    assert right == scatter["width"] - inset

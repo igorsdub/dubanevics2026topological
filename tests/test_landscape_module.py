@@ -459,7 +459,6 @@ def test_comparison_stage_declares_real_landscape_implementation(
         "candidate_selection_fingerprint",
         lambda _settings, **_kwargs: {},
     )
-    monkeypatch.setattr(clamped_cache, "hash_sources", lambda paths: {})
     provenance = tmp_path / "analysis" / "provenance.json"
     provenance.parent.mkdir()
     provenance.write_text('{"fingerprint":"full"}', encoding="utf-8")

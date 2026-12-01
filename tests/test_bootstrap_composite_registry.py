@@ -18,7 +18,7 @@ def test_published_titles_use_the_recorded_cutoff_rounded_to_three_places():
         "Papkou graph · T=-0.508 · point estimate"
     )
     assert panel_title("threshold=published_fdr=by_q=0.05", cutoff) == (
-        "Papkou + FDR graph · T=-0.508 · BY FDR q=0.05"
+        "Papkou-FDR graph · T=-0.508 · BY FDR q=0.05"
     )
     assert "T=-0.432" in panel_title("threshold=published_fdr=none", -0.4321)
 
@@ -30,5 +30,5 @@ def test_candidate_titles_include_rule_and_each_recorded_cutoff():
         "Topographer graph · Topographer threshold, T=-0.222 · point estimate"
     )
     assert panel_title("threshold=reflected_fdr=by_q=0.05", -0.253159) == (
-        "Topographer + FDR graph · Topographer threshold, T=-0.253 · BY FDR q=0.05"
+        "Topographer-FDR graph · Topographer threshold, T=-0.253 · BY FDR q=0.05"
     )

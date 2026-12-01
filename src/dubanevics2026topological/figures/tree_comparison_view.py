@@ -299,7 +299,13 @@ def panel_trees(
                         keep_fitness_axis=True,
                     )
                 )
-        extra = {"annotation_key": labelled and index == 0} if stops else {}
+        # Only the first tree carries the key (and its wild-type entry) when labelled; the
+        # other trees then drop the "WT" text too, and without a key every tree keeps it.
+        extra = (
+            {"annotation_key": labelled and index == 0, "wild_type_label": not labelled}
+            if stops
+            else {}
+        )
         tree = tree_chart(
             data,
             analysis,

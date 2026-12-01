@@ -42,10 +42,10 @@ def _build_under_fdr_variant(build_pooled: Callable[..., Path]) -> Path:
     from ..results import RunContext
 
     root = f"output/variants/{FDR_POOLED_VARIANT}"
-    keys = ("FITNESSTREE_ANALYSIS_VARIANT", "FITNESSTREE_OUTPUT_ROOT")
+    keys = ("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT")
     saved = {key: os.environ.get(key) for key in keys}
-    os.environ["FITNESSTREE_ANALYSIS_VARIANT"] = FDR_POOLED_VARIANT
-    os.environ["FITNESSTREE_OUTPUT_ROOT"] = root
+    os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"] = FDR_POOLED_VARIANT
+    os.environ["DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"] = root
     try:
         context = RunContext()
         result = load_or_compute_peak_uncertainty(context=context)
@@ -62,18 +62,18 @@ def _build_under_fdr_variant(build_pooled: Callable[..., Path]) -> Path:
 def _fdr_pooled_output_root() -> Path:
     """Output root that holds the FDR pooled_scatter product on disk.
 
-    The safer script sets ``FITNESSTREE_FDR_POOLED_ROOT`` to the
-    ``FITNESSTREE_OUTPUT_ROOT`` of the pooled write
+    The safer script sets ``DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT`` to the
+    ``DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT`` of the pooled write
     (``output/variants/<variant>``). A process already using that variant root
     is read as-is. Otherwise the median-reflected variant directory is used.
     """
-    explicit = os.environ.get("FITNESSTREE_FDR_POOLED_ROOT", "").strip()
+    explicit = os.environ.get("DUBANEVICS2026TOPOLOGICAL_FDR_POOLED_ROOT", "").strip()
     if explicit:
         return Path(explicit)
-    active = os.environ.get("FITNESSTREE_OUTPUT_ROOT", "").strip()
+    active = os.environ.get("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", "").strip()
     if active and "variants" in Path(active).parts:
         return Path(active)
-    variant = os.environ.get("FITNESSTREE_ANALYSIS_VARIANT", "").strip()
+    variant = os.environ.get("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "").strip()
     if not variant:
         variant = FDR_POOLED_VARIANT
     return ROOT / "output" / "variants" / variant

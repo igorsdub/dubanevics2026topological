@@ -252,14 +252,14 @@ def _saved(directory: Path) -> dict[str, bytes]:
 
 
 def test_no_draw_guard_raises_before_drawing(tmp_path, monkeypatch, calls):
-    """``FITNESSTREE_BOOTSTRAP_NO_DRAW`` stops a run just before it would draw.
+    """``DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW`` stops a run just before it would draw.
 
     The guard stands before every ``bootstrap.run`` call, so a run that still has a
     range to draw refuses at once, without calling Topographer and without touching
     what the chunk directory already holds.
     """
     directory = tmp_path / "chunks"
-    assert bootstrap_chunks.ENV_NO_DRAW == "FITNESSTREE_BOOTSTRAP_NO_DRAW"
+    assert bootstrap_chunks.ENV_NO_DRAW == "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_NO_DRAW"
     monkeypatch.setenv(bootstrap_chunks.ENV_NO_DRAW, "1")
 
     with pytest.raises(bootstrap_chunks.DrawRefused) as refused:
@@ -490,10 +490,10 @@ def test_the_environment_variable_sets_the_chunk_base(tmp_path, monkeypatch):
 
     monkeypatch.delenv(bootstrap_chunks.ENV_CHUNK_DIR)
     monkeypatch.setenv(bootstrap_chunks.ENV_XDG_DATA, str(tmp_path / "xdg"))
-    assert chunk_base() == tmp_path / "xdg/fitnesstree/bootstrap"
+    assert chunk_base() == tmp_path / "xdg/dubanevics2026topological/bootstrap"
 
     monkeypatch.delenv(bootstrap_chunks.ENV_XDG_DATA)
-    assert chunk_base() == Path.home() / ".local/share/fitnesstree/bootstrap"
+    assert chunk_base() == Path.home() / ".local/share/dubanevics2026topological/bootstrap"
 
 
 def test_the_stage_saves_chunks_under_its_fingerprint(tmp_path, monkeypatch):

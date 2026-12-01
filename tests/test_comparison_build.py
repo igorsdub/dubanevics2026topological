@@ -200,13 +200,13 @@ def test_study_metric_build_uses_comparison_cache_and_canonical_vanilla_name(
     comparison_build, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings, builds, calls, _, cached = comparison_build
-    settings["figures"]["figures"]["study_tree_persistence_metrics"] = {
+    settings["figures"]["figures"]["published_tree_persistence_metrics"] = {
         "tree": {"width": 420}
     }
     fake_figures = SimpleNamespace(
         FIGURE_IDS=(
             "tree_comparison",
-            "study_tree_persistence_metrics",
+            "published_tree_persistence_metrics",
         ),
         render=lambda payload, figure_id, config, *, variant="annotated": (
             builds.append((figure_id, variant, _plotted(payload))) or FakeChart()
@@ -215,17 +215,17 @@ def test_study_metric_build_uses_comparison_cache_and_canonical_vanilla_name(
     install_fake_figures(monkeypatch, fake_figures)
 
     outputs = build_figures(
-        ("study_tree_persistence_metrics",), variants=("vanilla",)
+        ("published_tree_persistence_metrics",), variants=("vanilla",)
     )
     assert [path.name for path in outputs] == [
-        "study_tree_persistence_metrics.svg"
+        "published_tree_persistence_metrics.svg"
     ]
-    assert builds == [("study_tree_persistence_metrics", "vanilla", cached)]
+    assert builds == [("published_tree_persistence_metrics", "vanilla", cached)]
     assert calls == ["cached"]
 
     with pytest.raises(ValueError, match="canonical vanilla export"):
         build_figures(
-            ("study_tree_persistence_metrics",), variants=("annotated",)
+            ("published_tree_persistence_metrics",), variants=("annotated",)
         )
 
 

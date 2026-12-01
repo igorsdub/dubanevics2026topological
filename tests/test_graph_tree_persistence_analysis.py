@@ -27,7 +27,7 @@ def test_construction_preserves_lattice_identities_and_public_tree_layout(constr
         "left_peak": "sample-r2-c2",
         "saddle": "sample-r3-c4",
         "right_peak": "sample-r5-c5",
-        "global_minimum": "sample-r1-c6",
+        "global_minimum": "sample-r6-c1",
     }
     assert set(construction.layout.node_table["vertex_id"]) == set(
         construction.sample_table["sample_id"]
@@ -74,7 +74,7 @@ def test_critical_points_and_normalized_sample_values_match_source(construction)
         "left_peak": ([0.2513839463525055, 0.2513839463525055], 0.7207588477951963),
         "saddle": ([0.48065800468765063, 0.48065800468765063], 0.3525253669629021),
         "right_peak": ([0.7492936546697476, 0.7492936546697476], 1.0),
-        "global_minimum": ([1.0, 0.0], 0.0),
+        "global_minimum": ([0.0, 1.0], 0.0),
     }
     for name, (coordinate, scalar) in expected.items():
         sample_id = construction.critical_ids[name]
@@ -89,10 +89,10 @@ def test_critical_points_and_normalized_sample_values_match_source(construction)
     assert construction.sample_table.filter(
         construction.sample_table["critical_name"].is_not_null()
     )["event"].to_list() == [
-        "minimum",
         "maximum",
         "split_saddle",
         "maximum",
+        "minimum",
     ]
 
 

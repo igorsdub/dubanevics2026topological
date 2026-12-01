@@ -28,7 +28,6 @@ PEAK_RANK_IDS = (
 EXISTING_OPT_IN = frozenset(
     {
         "full_tree_fitness_landmarks",
-        "candidate_tree_bootstrap_biology",
         "bootstrap_band_quantile_scan",
         # Opt-in since the supplementary set was cut to S1 to S14.
         "full_tree_histogram",
@@ -43,6 +42,7 @@ EXISTING_OPT_IN = frozenset(
 # Opt-in then, default since PR 320 (manuscript sources).
 MANUSCRIPT_DEFAULTS = frozenset(
     {
+        "candidate_tree_bootstrap_biology",  # main-text Figure 8
         "bootstrap_codon_entropy",
         "bootstrap_global_stability",
         "bootstrap_band_quantile_scan_seeds",
@@ -54,6 +54,9 @@ MANUSCRIPT_DEFAULTS = frozenset(
         "published_leaf_swarm_band",
         "papkou_agreement",
         "graph_codon_entropy",
+        "peak_pair_distances_combined",  # Supplementary S15
+        "stop_codon_fitness_by_position",  # Supplementary S16
+        "stop_codon_fitness_grid",  # Supplementary S17
     }
 )
 # The registered figures before this change, in order; new ones are appended after them.
@@ -66,8 +69,8 @@ EXISTING_IDS = (
     "linked_tree_persistence",
     "full_tree_persistence",
     "full_tree_fitness_landmarks",
-    "study_tree_persistence_metrics",
-    "study_tree_persistence_biology",
+    "published_tree_persistence_metrics",
+    "published_tree_persistence_biology",
     "candidate_tree_bootstrap_biology",
     "bootstrap_tree_histogram",
     "bootstrap_codon_entropy",
@@ -90,8 +93,13 @@ def test_default_selection_is_unchanged() -> None:
     defaults = {spec.figure_id for spec in registry.FIGURE_SPECS if spec.default}
     # The story views (Decision 10) are default multi-output families.
     story_views = {"tree_persistence", "bootstrap_band", "tree_comparison_views"}
+    # Unnumbered default variants of numbered figures.
+    left_histogram = {"candidate_tree_bootstrap_biology_left_histogram"}
     assert defaults == (
-        (set(EXISTING_IDS) - EXISTING_OPT_IN) | story_views | MANUSCRIPT_DEFAULTS
+        (set(EXISTING_IDS) - EXISTING_OPT_IN)
+        | story_views
+        | MANUSCRIPT_DEFAULTS
+        | left_histogram
     )
     opt_in = {spec.figure_id for spec in registry.FIGURE_SPECS if not spec.default}
     assert opt_in == EXISTING_OPT_IN | set(NEW_IDS) | set(PEAK_RANK_IDS) | {

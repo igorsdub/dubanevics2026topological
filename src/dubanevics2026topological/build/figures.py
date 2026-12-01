@@ -31,7 +31,7 @@ from ..figure_exclusions import (
 )
 from ..figures._quantities import QuantityError, QuantityGapError
 from ..figures._title_flag import without_headings
-from ..figures.labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD, graph_label
+from ..labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD, graph_label
 from ..figures.peak_rank import PEAK_RANK_IDS
 from ..figures.registry import (
     FIGURE_SPECS,
@@ -68,6 +68,7 @@ from .common import (
     BAND_QUANTILE_SCAN_FIGURE_ID,
     BAND_QUANTILE_SCAN_SEEDS_FIGURE_ID,
     BOOTSTRAP_BIOLOGY_FIGURE_ID,
+    BOOTSTRAP_BIOLOGY_LEFT_FIGURE_ID,
     BOOTSTRAP_CODON_ENTROPY_FIGURE_ID,
     BOOTSTRAP_FIGURE_IDS,
     BOOTSTRAP_STABILITY_FIGURE_ID,
@@ -252,17 +253,22 @@ def variant_figure_footer(
 
     Constructs a short, consistent footer line from the variant declaration and authenticated
     provenance, without hardcoded values:
-    - Prefix: the graph label, "Topographer + FDR graph: " or "Papkou + FDR graph: "
-    - Cutoff text: e.g. "Topographer + FDR graph: Topographer threshold (T = −0.253159)" or "Papkou + FDR graph: Papkou threshold (T = −0.5077739708744209)"
+    - Prefix: the graph label, "Topographer-FDR graph: " or "Papkou-FDR graph: "
+    - Cutoff text: e.g. "Topographer-FDR graph: Topographer threshold (T = −0.253159)" or "Papkou-FDR graph: Papkou threshold (T = −0.5077739708744209)"
     - Method and nominal q: e.g. "BY, nominal q = 0.05"
     - Retained graph rule: "≥1 retained Functional endpoint, largest component"
     - Bootstrap draw count: "10,000 bootstrap draws" included only on figures using bootstrap output.
 
-    If ``figure_id`` is supplied and not in ``CANDIDATE_FIGURE_IDS``, returns ``None``.
+    If ``figure_id`` is supplied and not in ``CANDIDATE_FIGURE_IDS``, or its
+    ``[figures.<id>]`` table sets ``variant_footer = false``, returns ``None``.
     If ``as_lines=True``, returns a list of two balanced lines split at " · " for Altair's
     list-of-lines title text.
     """
     if figure_id is not None and figure_id not in CANDIDATE_FIGURE_IDS:
+        return None
+    # A figure opts out with ``variant_footer = false`` in its own ``[figures.<id>]`` table.
+    figure_table = settings.get("figures", {}).get("figures", {}).get(figure_id, {})
+    if figure_id is not None and figure_table.get("variant_footer", True) is False:
         return None
 
     analysis = settings.get("analysis", settings)
@@ -317,6 +323,23 @@ def variant_figure_footer(
     if as_lines:
         return split_footer_lines(full_text)
     return full_text
+
+
+def main_render_footer(
+    settings: Mapping[str, Any],
+    footer: str | Sequence[str] | None,
+    *,
+    main: bool,
+) -> str | Sequence[str] | None:
+    """The footer a render carries: a main render drops it unless ``main_render_footer`` is true.
+
+    ``[rendering] main_render_footer`` in ``config/figures.toml`` (false as shipped).
+    The titled twin and every figure without a main render keep ``footer`` as given.
+    """
+    if not main:
+        return footer
+    rendering = settings.get("figures", {}).get("rendering", {})
+    return footer if bool(rendering.get("main_render_footer", False)) else None
 
 
 def apply_figure_footer(
@@ -384,6 +407,18 @@ class FiguresFailedError(RuntimeError):
             + ", ".join(self.figure_ids)
             + details
         )
+
+
+def _unknown_ids_message(unknown: Iterable[str], specs: Iterable[str]) -> str:
+    """The error for unregistered figure ids, with close matches (a file stem is not an id)."""
+    import difflib
+
+    known = sorted(specs)
+    parts = []
+    for name in sorted(unknown):
+        close = difflib.get_close_matches(name, known, n=3, cutoff=0.5)
+        parts.append(f"{name} (did you mean {', '.join(close)}?)" if close else name)
+    return f"Unknown figure id(s): {', '.join(parts)}. Registered ids are the keys of the figure registry (figures/registry.py)."
 
 
 def _record_figure_failure(
@@ -620,14 +655,14 @@ def load_figure_inputs(
 
         # Load under a main (non-variant) context so the nominal "pooled_scatter"
         # for the 2x2 is always the main one. Safer-script runs set
-        # FITNESSTREE_ANALYSIS_VARIANT + OUTPUT_ROOT per variant and write the
+        # DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT + OUTPUT_ROOT per variant and write the
         # FDR pooled under output/variants/<var>; we must not let that pollute
         # the vanilla side.
         import os
 
-        old_var = os.environ.get("FITNESSTREE_ANALYSIS_VARIANT")
-        old_root = os.environ.get("FITNESSTREE_OUTPUT_ROOT")
-        for k in ("FITNESSTREE_ANALYSIS_VARIANT", "FITNESSTREE_OUTPUT_ROOT"):
+        old_var = os.environ.get("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT")
+        old_root = os.environ.get("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT")
+        for k in ("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"):
             os.environ.pop(k, None)
         try:
             ctx_main = context or RunContext()
@@ -640,9 +675,9 @@ def load_figure_inputs(
             )
         finally:
             if old_var is not None:
-                os.environ["FITNESSTREE_ANALYSIS_VARIANT"] = old_var
+                os.environ["DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"] = old_var
             if old_root is not None:
-                os.environ["FITNESSTREE_OUTPUT_ROOT"] = old_root
+                os.environ["DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"] = old_root
 
         ctx = context or RunContext()
         saved = inputs.setdefault("saved_figure_inputs", {})
@@ -821,7 +856,7 @@ def load_figure_inputs(
 def register_font_directory(context: Any | None = None) -> Path | None:
     """Register font directory with the renderer (vl-convert), if set in context or env.
 
-    A machine without Arial or Liberation Sans points ``FITNESSTREE_FONT_DIR`` at a folder
+    A machine without Arial or Liberation Sans points ``DUBANEVICS2026TOPOLOGICAL_FONT_DIR`` at a folder
     of fonts. A set but missing directory raises: rendering with a silent fallback font
     would change the figures.
     """
@@ -943,7 +978,7 @@ def build_figures_keep_going(
     )
     unknown = set(selection) - set(specs)
     if unknown:
-        raise ValueError(f"Unknown figure id(s): {', '.join(sorted(unknown))}.")
+        raise ValueError(_unknown_ids_message(unknown, specs))
     configured = tuple(settings["figures"].get("variants", ["annotated"]))
     requested = tuple(variants or configured)
     invalid = set(requested) - {"vanilla", "annotated"}
@@ -1031,6 +1066,20 @@ def build_figures_keep_going(
     return not failures
 
 
+def _output_headings_note(has_main: bool, titled_twins: bool) -> str:
+    """Render-record text for the headings of one output of a multi-output figure."""
+    main = (
+        "main render (no headings, panel letters where the figure has them)"
+        if has_main
+        else "untitled (root heading only)"
+    )
+    return (
+        f"{main} in canonical/, titled twin in canonical/titled/"
+        if titled_twins
+        else f"{main} in canonical/"
+    )
+
+
 def _render_outputs(
     produced: Iterable[Any],
     *,
@@ -1055,7 +1104,10 @@ def _render_outputs(
     for output in produced:
         try:
             chart = output.build()
-            stripped = without_headings(chart)
+            # An output with its own main render (no headings of any kind) draws it; the
+            # others have their root heading stripped.
+            main = getattr(output, "main", None)
+            stripped = (main(), 0) if main is not None else without_headings(chart)
             if stripped is None:
                 print(
                     f"Headings: {output.stem} could not be stripped; canonical keeps "
@@ -1077,7 +1129,16 @@ def _render_outputs(
                     target.unlink(missing_ok=True)
                     _render_one(chart if twin else plain, target, format_name, png_dpi=png_dpi)
                     rendered_now.add(target)
-                    _write_json_atomic(record_path, {**dependency, "output": output.stem})
+                    # The description is truthful per output: an output with its own main
+                    # render has no headings at all in canonical/.
+                    _write_json_atomic(
+                        record_path,
+                        {
+                            **dependency,
+                            "headings": _output_headings_note(main is not None, titled_twins),
+                            "output": output.stem,
+                        },
+                    )
                     if not twin:
                         outputs.append(target)
                     print(f"Rendered: {_display_path(target)}")
@@ -1144,7 +1205,7 @@ def build_figures(
 
     ``with_bootstrap`` adds the bootstrap figures (the band-quantile-scan ones
     included) to the default selection; it cannot be combined with a selection or with
-    ``label_collision``. Fonts named by ``FITNESSTREE_FONT_DIR`` are registered
+    ``label_collision``. Fonts named by ``DUBANEVICS2026TOPOLOGICAL_FONT_DIR`` are registered
     before anything is rendered.
     """
     from ..threshold.functional_threshold import (
@@ -1200,7 +1261,7 @@ def build_figures(
     )
     unknown = set(selection) - set(specs)
     if unknown:
-        raise ValueError(f"Unknown figure id(s): {', '.join(sorted(unknown))}.")
+        raise ValueError(_unknown_ids_message(unknown, specs))
     configured_variants = tuple(settings["figures"].get("variants", ["annotated"]))
     requested_variants = tuple(variants or configured_variants)
     invalid_variants = set(requested_variants) - {"vanilla", "annotated"}
@@ -1489,8 +1550,9 @@ def build_figures(
                         ]["bootstrap_band_quantile_scan"]
                     }
                 if figure_id in {
-                    "study_tree_persistence_biology",
+                    "published_tree_persistence_biology",
                     BOOTSTRAP_BIOLOGY_FIGURE_ID,
+                    BOOTSTRAP_BIOLOGY_LEFT_FIGURE_ID,
                     *LEAF_FIGURE_IDS,
                 }:
                     dependency["biological_source"] = _digest_file(
@@ -1528,6 +1590,7 @@ def build_figures(
                         )
                     continue
                 chart = None
+                main_chart = None  # ``spec.render_main``: no headings, panel letters
                 plain = None  # the headingless chart; False when it cannot be made
                 stem = (
                     figure_id
@@ -1535,11 +1598,20 @@ def build_figures(
                     else f"{figure_id}_vanilla"
                 ) + stem_suffix
                 kinds = ("untitled", "titled") if titled_twins else ("untitled",)
-                dependency["headings"] = (
-                    "untitled in canonical/ (root heading only), titled twin in canonical/titled/"
-                    if titled_twins
-                    else "untitled in canonical/ (root heading only)"
-                )
+                render_main = getattr(spec, "render_main", None)
+                if render_main is not None:
+                    dependency["headings"] = (
+                        "main render (no headings, panel letters) in canonical/, "
+                        "titled twin (headings, no letters) in canonical/titled/"
+                        if titled_twins
+                        else "main render (no headings, panel letters) in canonical/"
+                    )
+                else:
+                    dependency["headings"] = (
+                        "untitled in canonical/ (root heading only), titled twin in canonical/titled/"
+                        if titled_twins
+                        else "untitled in canonical/ (root heading only)"
+                    )
                 for format_name, kind in [(f, k) for f in formats for k in kinds]:
                     is_twin = kind == "titled"
                     target = figure_path(OUTPUT, stem, ext=format_name, titled=is_twin)
@@ -1554,9 +1626,15 @@ def build_figures(
                         continue
                     # Figures are not cached. A build renders what it is asked,
                     # every time; a renderer edit is not a key.
-                    if chart is None:
+                    # A figure with a main render draws that for canonical/ and its
+                    # twin from ``spec.render``; the twin is not a stripped copy of it.
+                    use_main = kind == "untitled" and render_main is not None
+                    if (main_chart if use_main else chart) is None:
                         try:
-                            chart = spec.render(inputs, settings, variant)
+                            if use_main:
+                                main_chart = render_main(inputs, settings, variant)
+                            else:
+                                chart = spec.render(inputs, settings, variant)
                         except QuantityGapError as gap:
                             if spec.default:
                                 raise
@@ -1585,8 +1663,8 @@ def build_figures(
                                 f"{gap.key}: {gap.reason}"
                             )
                             break
-                    to_save = chart
-                    if kind == "untitled":
+                    to_save = main_chart if use_main else chart
+                    if kind == "untitled" and not use_main:
                         if plain is None:
                             stripped = without_headings(chart)
                             plain = False if stripped is None else stripped[0]
@@ -1604,7 +1682,13 @@ def build_figures(
                     record_path.unlink(missing_ok=True)
                     # Drop the tracked or stale file first: a failure leaves none.
                     target.unlink(missing_ok=True)
-                    _render_one(to_save, target, format_name, png_dpi=png_dpi, footer=footer)
+                    _render_one(
+                        to_save,
+                        target,
+                        format_name,
+                        png_dpi=png_dpi,
+                        footer=main_render_footer(settings, footer, main=use_main),
+                    )
                     rendered_now.add(target)
                     _write_json_atomic(record_path, dependency)
                     if not is_twin:

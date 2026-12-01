@@ -224,3 +224,46 @@ def spec_texts(spec: Any) -> list[str]:
 def spec_text(spec: Any) -> str:
     """All of ``spec_texts`` joined with newlines, for substring checks."""
     return "\n".join(spec_texts(spec))
+
+
+def panel_letter_marks_in(spec: Mapping[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The panel letters drawn in a compiled Vega-Lite spec, as ``(letter, mark)`` in document order.
+
+    A panel letter is a bold text mark whose one value is a single uppercase letter;
+    ``mark`` is its mark definition (font size, alignment, offsets).
+    """
+    datasets = spec.get("datasets", {})
+    found: list[tuple[str, dict[str, Any]]] = []
+
+    def visit(node: Any) -> None:
+        if isinstance(node, dict):
+            mark = node.get("mark")
+            if isinstance(mark, dict) and mark.get("type") == "text":
+                data = node.get("data", {})
+                rows = data.get("values")
+                if rows is None and "name" in data:
+                    rows = datasets.get(data["name"], [])
+                for row in rows or []:
+                    if len(row) != 1:
+                        continue
+                    (value,) = row.values()
+                    if (
+                        isinstance(value, str)
+                        and len(value) == 1
+                        and value.isupper()
+                        and mark.get("fontWeight") == "bold"
+                    ):
+                        found.append((value, mark))
+            for child in node.values():
+                visit(child)
+        elif isinstance(node, list):
+            for child in node:
+                visit(child)
+
+    visit({key: value for key, value in spec.items() if key != "datasets"})
+    return found
+
+
+def panel_letters_in(spec: Mapping[str, Any]) -> list[str]:
+    """The panel letters drawn in a compiled Vega-Lite spec, in document order."""
+    return [letter for letter, _ in panel_letter_marks_in(spec)]

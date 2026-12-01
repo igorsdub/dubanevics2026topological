@@ -125,3 +125,19 @@ def test_hexagon_marks_are_filled_custom_paths_sized_to_the_cell() -> None:
     mark = chart.to_dict()["mark"]
     assert mark["shape"] == HEXAGON_PATH and mark["filled"] is True
     assert mark["size"] == pytest.approx((2 * 10.0 * 1.03) ** 2)
+
+
+def test_bins_come_back_in_the_same_order_for_shuffled_input() -> None:
+    xs, ys = _cloud(1500)
+    kwargs = dict(
+        x_domain=data_domain(xs),
+        y_domain=data_domain(ys),
+        width=400.0,
+        height=300.0,
+        bins_across=20,
+    )
+    ordered, radius = hexbin_counts(xs, ys, **kwargs)
+    order = np.random.default_rng(11).permutation(len(xs))
+    shuffled, shuffled_radius = hexbin_counts(xs[order], ys[order], **kwargs)
+    assert shuffled_radius == radius
+    assert shuffled.equals(ordered)

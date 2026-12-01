@@ -11,6 +11,7 @@ but files must load, and every default figure input must be accounted for.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -30,6 +31,7 @@ from dubanevics2026topological.analysis.clamped_cache import (
 )
 from dubanevics2026topological.analysis.component_persistence import component_paths
 from dubanevics2026topological.analysis.describe import load_saved_annotations
+from dubanevics2026topological.analysis import peak_pair_distances as pair_stage
 from dubanevics2026topological.analysis.peak_uncertainty import cache_paths as peak_paths
 from dubanevics2026topological.build import figures as build_figures
 from dubanevics2026topological.build.common import ANNOTATION_TABLE_DIRECTORIES
@@ -193,6 +195,10 @@ def _build_toy_output(toy: Toy) -> None:
         toy.write(comparison_dirs(scoped)[0] / "provenance.json", variant)
         toy.write(peak_paths(scoped)[0] / "tables" / "scatter.parquet", variant)
         toy.write(peak_paths(scoped)[0] / "diagnostics.json", "{}")
+    # -- the peak-pair stage's checkpoint (its two tables, record and summary) under its own variant root
+    pair_root = out / "variants" / pair_stage.VARIANT / "analysis" / pair_stage.SECTION
+    for name in (*pair_stage.ARTEFACTS, "summary.json", "provenance.json"):
+        toy.write(pair_root / "key=pair1234" / name, f"peak-pair {name}")
     # -- the four raw files (outside output/) and their README
     for name in (*processed.RAW_FILES, processed.RAW_README):
         toy.raw[context.raw_data_dir / name] = toy.write(
@@ -302,6 +308,7 @@ INPUT_COVERAGE = {
     "graph_codon_entropy": "processed landscape/full and landscape/published",
     "growth_rates": "processed growth_rates",
     "manuscript_quantities": "tables/manuscript_quantities and every registry upstream",
+    "peak_pair_distances": "variants/<reflected_by variant>/analysis/peak_pair_distances (stage_outputs)",
     "peak_panels": "variants/<v>/analysis/peak_uncertainty and peak_panels/<state>",
     "published_fitness": "data/raw",
     "reflected_fdr_trees": "processed tree/leaves/bootstrap products",
@@ -416,3 +423,187 @@ def test_round_trip_gives_every_default_figure_loader_the_same_outcome(tmp_path:
     after = _loader_outcomes(context, names)
     assert after == before
     assert after["annotations"] == "ok" and after["fdr_q_scan"] == "ok"
+
+
+def test_saved_product_loaders_work_from_the_processed_deposit_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """collect, wipe output, restore: the codon-entropy and band-scan loaders still match.
+
+    The two products record input hashes. After a wipe, ``restore`` gives back the
+    comparison files. The bootstrap slot comes back from ``bootstrap/<state>/checkpoint``
+    through the checkpoint reader (stood in for here by a copy, since the toy holds no
+    real bootstrap checkpoint): the codon loader runs that reader itself, the band loader
+    relies on the figures build having loaded ``bootstrap_smoothed`` earlier, so both
+    orders are exercised. The scan tables come back through ``ensure_scan_tables`` for real. The published checkpoint folder, whose
+    stage record is machine specific, is never restored and must not matter. The other
+    saved products stay out of this test, as ``SAVED_PRODUCT_INPUTS`` says above:
+    each is covered by its own loader tests.
+    """
+    from types import SimpleNamespace
+
+    from dubanevics2026topological import analysis
+    from dubanevics2026topological.analysis import bootstrap_band_quantile_scan as scan_module
+    from dubanevics2026topological.build import bootstrap_band_quantile_scan_product as band_product
+    from dubanevics2026topological.build import bootstrap_codon_entropy_product as codon_product
+    from dubanevics2026topological.build import saved_figure_inputs as sfi
+    from dubanevics2026topological.landscape import selection as selections
+    from dubanevics2026topological.landscape.products import _publish
+    from dubanevics2026topological.simplification import bootstrap_smoothed_tree as bst
+    from dubanevics2026topological.results import MissingProductError
+    from dubanevics2026topological.simplification import checkpoint_identity
+
+    toy = Toy(tmp_path)
+    context = toy.context
+    out = toy.output
+    settings = {
+        "analysis": {
+            "bootstrap_band_quantile_scan": {"grid_step": 0.25},
+            "bootstrap_smoothed_tree": {"band_quantile": 0.5},
+        }
+    }
+    bootstrap = SimpleNamespace(
+        summary={"settings": {"draws": 3}}, provenance={"fingerprint": {"id": 1}}
+    )
+    identity = {"toy": True}
+    published = out / "checkpoints" / "bootstrap_smoothed_tree" / "key=toy"
+    state = "reflected_by"
+    deposit = context.processed_root / "bootstrap" / state / "checkpoint"
+
+    def restore_slot(**_: object) -> SimpleNamespace:
+        """Stand-in for the checkpoint reader's restore of the slot from the deposit."""
+        if not (bst.cache_dir(context) / "hills.parquet").is_file():
+            checkpoint_identity.restore_directory(deposit, bst.cache_dir(context))
+        return bootstrap
+
+    monkeypatch.setattr(analysis, "load_settings", lambda **_: settings)
+    monkeypatch.setattr(codon_product, "load_settings", lambda **_: settings)
+    monkeypatch.setattr(selections, "resolve_candidate_selection", lambda *a, **k: None)
+    monkeypatch.setattr(codon_product, "_product_identity", lambda *a: identity)
+    monkeypatch.setattr(codon_product, "load_cached_bootstrap_smoothed_tree", restore_slot)
+    for module in (codon_product, band_product):
+        monkeypatch.setattr(module, "bootstrap_checkpoint_dir", lambda _: published)
+    monkeypatch.setattr(checkpoint_identity, "scientific_fingerprint", dict)
+    monkeypatch.setattr(
+        scan_panels, "scan_panel_for_variant", lambda *a, **k: SimpleNamespace(state=state)
+    )
+    monkeypatch.setattr(scan_module, "processed_scan_dir", lambda s, c=None: (
+        context.processed_root / scan_panels.SCAN_DIR_NAME / s
+    ))
+
+    # What the stages leave in output/: the slot, the machine-specific checkpoint folder,
+    # the comparison checkpoint and the scan tables with their record.
+    for name in (*bst.ARTIFACTS, bst.SLOT_RECORD):
+        toy.write(bst.cache_dir(context) / name, f"slot {name}")
+        toy.write(deposit / name, f"slot {name}")
+    toy.write(published / "provenance.json", "machine specific stage record")
+    toy.write(published / "hills.parquet", "checkpoint folder copy")
+    toy.write(comparison_dirs(context)[0] / "provenance.json", "{}")
+    toy.write(comparison_dirs(context)[0] / "tables" / "t.parquet", "comparison table")
+    scan_dir = scan_module.scan_dir(context)
+    parquet = io.BytesIO()
+    pl.DataFrame({"q": [0.5]}).write_parquet(parquet)
+    tables = {
+        scan_module.SCAN_FILE: parquet.getvalue(),
+        scan_module.SURVIVAL_FILE: parquet.getvalue(),
+        scan_module.RECORD_NAME: json.dumps(
+            {"config": scan_module.scan_config({"draws": 3}, 0.25, {"id": 1})}
+        ).encode(),
+    }
+    for name, data in tables.items():
+        toy.write(scan_dir / name, data)
+    source = context.processed_root / scan_panels.SCAN_DIR_NAME / state
+    for name, data in tables.items():
+        toy.write(source / name, data, expect=False)
+
+    codon = _publish(
+        "bootstrap_codon_entropy",
+        {"graph": "full"},
+        identity,
+        context=context,
+        input_data_sha256s=codon_product._codon_entropy_input_hashes(context),
+        parents=(),
+        code_paths=(Path(__file__),),
+        write_artifacts=lambda directory: (directory / "metadata.json").write_text("{}"),
+    )[0]
+    band_identity = band_product._identity(settings, bootstrap)
+
+    def write_scan(directory: Path) -> None:
+        for name in (scan_module.SCAN_FILE, scan_module.SURVIVAL_FILE):
+            (directory / name).write_bytes(tables[name])
+        (directory / "metadata.json").write_text("{}")
+
+    band = _publish(
+        "bootstrap_band_quantile_scan",
+        {"bandq": 0.5},
+        band_identity,
+        context=context,
+        input_data_sha256s=band_product._band_scan_input_hashes(context),
+        parents=(),
+        code_paths=(Path(__file__),),
+        write_artifacts=write_scan,
+    )[0]
+    assert codon.is_dir() and band.is_dir()
+    assert sfi.load_bootstrap_codon_entropy_product(context)["product"] is not None
+    loaded = sfi.load_bootstrap_band_quantile_scan_product(context, settings=settings, bootstrap=bootstrap)
+    assert loaded["product"] is not None
+
+    processed.collect(context)
+    processed.write_manifest(context.processed_root)
+    shutil.rmtree(toy.output)
+    processed.restore(context)
+    # restore recreates neither the slot, nor the scan tables, nor the checkpoint folder
+    assert not (bst.cache_dir(context) / "hills.parquet").exists()
+    assert not (scan_dir / scan_module.SCAN_FILE).exists()
+    assert not published.exists()
+
+    # The band loader never restores the slot itself: the figures build does, when it
+    # loads ``bootstrap_smoothed`` first (build/figures.py). Without that it fails closed.
+    with pytest.raises(MissingProductError, match="bootstrap-band-quantile-scan-product"):
+        sfi.load_bootstrap_band_quantile_scan_product(context, settings=settings, bootstrap=bootstrap)
+
+    # Stand-in for that earlier load, then the band loader on its own.
+    restore_slot()
+    assert (bst.cache_dir(context) / "hills.parquet").is_file()
+    loaded = sfi.load_bootstrap_band_quantile_scan_product(context, settings=settings, bootstrap=bootstrap)
+    assert loaded["scan"] is not None
+    assert sfi.load_bootstrap_codon_entropy_product(context)["product"] is not None
+
+    # The other order: the codon loader restores the slot through its own reader.
+    shutil.rmtree(bst.cache_dir(context))
+    assert sfi.load_bootstrap_codon_entropy_product(context)["product"] is not None
+    loaded = sfi.load_bootstrap_band_quantile_scan_product(context, settings=settings, bootstrap=bootstrap)
+    assert loaded["scan"] is not None
+    for name, data in tables.items():
+        assert (scan_dir / name).read_bytes() == data
+
+
+def test_peak_pair_tables_are_collected_listed_and_restored(tmp_path: Path) -> None:
+    """The stage's two tables reach data/processed/, are listed in MANIFEST.tsv and come back."""
+    toy = Toy(tmp_path)
+    _build_toy_output(toy)
+    context = toy.context
+    processed.collect(context)
+    processed.write_manifest(context.processed_root)
+    assert processed.check_manifest(context.processed_root) == []
+    manifest = (context.processed_root / processed.MANIFEST_NAME).read_text()
+    stored = (
+        f"{processed.STAGE_OUTPUTS}/variants/{pair_stage.VARIANT}/analysis/"
+        f"{pair_stage.SECTION}/key=pair1234/"
+    )
+    for name in pair_stage.ARTEFACTS:
+        assert (context.processed_root / stored / name).is_file()
+        assert f"{stored}{name}\t" in manifest
+    shutil.rmtree(toy.output)
+    processed.restore(context)
+    restored = pair_stage._checkpoint_root(
+        RunContext(
+            root=context.root,
+            output_root=toy.output / "variants" / pair_stage.VARIANT,
+            processed_root=context.processed_root,
+            raw_data_dir=context.raw_data_dir,
+            env={},
+        )
+    )
+    for name in pair_stage.ARTEFACTS:
+        assert (restored / "key=pair1234" / name).read_text() == f"peak-pair {name}"

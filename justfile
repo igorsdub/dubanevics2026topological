@@ -1,15 +1,17 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 set positional-arguments
-# Read .env (PAPKOU2023_BARSEQ_EXPORT, PAPKOU2023RUGGED_DATA, ...) before the exports below, so it is not shadowed.
+# Read .env (BARSEQFIT_EXPORT, PAPKOU2023RUGGED_DATA, ...) before the exports below, so it is not shadowed.
 set dotenv-load
 python := env("PYTHON", ".venv/bin/python")
 
-# The BarSeq export folder (counts.parquet, samples.parquet, sequences.parquet) that `just barseq-export` writes
-# in the barseqfit checkout ($BARSEQFIT, default ../barseqfit). PAPKOU2023_BARSEQ_EXPORT, from the shell or from .env
-# (loaded above), wins; the barseqfit folder is only the fallback when it is unset.
+# The BarSeq export folder (counts.parquet, samples.parquet, sequences.parquet) that `just barseqfit-export` writes
+# in the barseqfit checkout ($BARSEQFIT, default ../barseqfit). BARSEQFIT_EXPORT, from the shell or from .env
+# (loaded above), wins; barseqfit's own scratch folder is only the fallback when it is unset.
 barseqfit := env("BARSEQFIT", "../barseqfit")
-barseq_export := env("PAPKOU2023_BARSEQ_EXPORT", "")
-export PAPKOU2023_BARSEQ_EXPORT := if barseq_export != "" { barseq_export } else { env("BARSEQFIT_SCRATCH", barseqfit + "/.scratch/papkou2023") }
+barseqfit_export := env("BARSEQFIT_EXPORT", "")
+# The retired name fails at once instead of being ignored (every recipe evaluates this).
+_retired_name_check := if env("PAPKOU2023_BARSEQ_EXPORT", "") != "" { error("PAPKOU2023_BARSEQ_EXPORT is retired: rename it to BARSEQFIT_EXPORT (shell and .env).") } else { "" }
+export BARSEQFIT_EXPORT := if barseqfit_export != "" { barseqfit_export } else { env("BARSEQFIT_SCRATCH", barseqfit + "/.scratch/papkou2023") }
 
 # List the available recipes.
 default:
@@ -20,10 +22,14 @@ default:
 fetch-papkou2023 *args:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.rawdata.papkou_fetch {{args}}
 
-# Download our own Zenodo record (config/data.toml [ours] zenodo_record): the data/processed folder and the Papkou store files, md5-verified, then check data/processed against its MANIFEST.tsv.
+# Download our own Zenodo record (config/data.toml [ours] zenodo_record, results version 1.0.3): the zip that `deposit-archive` builds, unpacked into data/processed, md5-verified, then check data/processed against its MANIFEST.tsv. With `just figures` this is the figures-only route.
 fetch-data *args:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.rawdata.fetch_data {{args}}
     {{just_executable()}} check-manifest
+
+# Pack data/processed/ into data/interim/deposit/dubanevics2026topological-results-<version>.zip (the file `fetch-data` unpacks): sorted members, fixed timestamps, MANIFEST.tsv at the root. Refuses unless `check-manifest` passes; prints size, md5 and sha256.
+deposit-archive *args:
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.rawdata.deposit_archive {{args}}
 
 # Rebuild data/raw/ from the Papkou store (R reads the RDS files, polars transforms) and run the shape check. Needs R with igraph.
 make-raw out="data/raw" *args:
@@ -33,20 +39,35 @@ make-raw out="data/raw" *args:
 check-raw-against existing rebuilt="data/raw":
     PYTHONPATH=src {{python}} -m dubanevics2026topological.rawdata.check_raw {{existing}} --rebuilt {{rebuilt}}
 
-# Export the BarSeq count tables from the Papkou store with barseqfit (`just export-papkou` in $BARSEQFIT, default ../barseqfit) into PAPKOU2023_BARSEQ_EXPORT.
-barseq-export:
-    cd "{{barseqfit}}" && just export-papkou
+# Export the BarSeq count tables from the Papkou store with barseqfit (`just export-papkou` in $BARSEQFIT, default ../barseqfit).
+# barseqfit always writes to the folder this repository reads: BARSEQFIT_EXPORT if set, else BARSEQFIT_SCRATCH, else
+# <barseqfit>/.scratch/papkou2023, passed to it as an absolute BARSEQFIT_SCRATCH (a shell value wins over its own .env).
+barseqfit-export:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # The folder this repository will read (BARSEQFIT_EXPORT, exported above after its fallback chain), made absolute
+    # against this repository so barseqfit, which resolves a relative BARSEQFIT_SCRATCH against its own root and reads
+    # its own .env, writes exactly there. Read from the environment, never interpolated into the script.
+    export_dir="${BARSEQFIT_EXPORT/#\~/$HOME}"
+    case "$export_dir" in /*) ;; *) export_dir="$PWD/$export_dir" ;; esac
+    cd {{quote(barseqfit)}}
+    BARSEQFIT_SCRATCH="$export_dir" just export-papkou
 
 # The inputs of `compute`: the Papkou files, data/raw/ built from them, and the BarSeq export.
-data: fetch-papkou2023 make-raw barseq-export
+data: fetch-papkou2023 make-raw barseqfit-export
 
 # Copy the finished stage outputs of output/ into data/processed/ under their state names (idempotent).
 processed-collect:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.results.processed collect
 
 # Collect everything into data/processed/ and write MANIFEST.tsv (path, bytes, sha256) last. data/processed is the Zenodo deposit.
-processed-manifest: processed-collect
+processed-manifest:
+    {{just_executable()}} processed-collect
     PYTHONPATH=src {{python}} -m dubanevics2026topological.results.processed write
+
+# Move products of output/ that a newer one of the same label and identity replaced (older code) to output/.superseded/; nothing is deleted. Prints what it moved.
+prune-superseded:
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.results.superseded
 
 # Verify data/processed against its MANIFEST.tsv: missing, extra, wrong-size and wrong-hash files fail.
 check-manifest:
@@ -57,7 +78,7 @@ processed-restore:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.results.processed restore
 
 # Everything that is computed, from the Papkou download to the quantity registry and tables. Writes output/ and collects it into data/processed/; no figure is rendered.
-compute: data selection comparison-analysis four-graph-comparisons landscape-products bootstrap-draws bootstrap-band-quantile-scan-product leaves-product tree-layout-products landscape-summary-product ridges-product ridge-entropy-product merge-flow-product component-analysis peak-analysis pooled-scatter-product fdr-pooled-scatter-product peak-panels-product threshold-diagnostics-product codon-entropy-analysis bootstrap-codon-entropy-product graph-tree-persistence-product candidate-edge-analysis leading-saddle-band graph-descriptive-statistics tables
+compute: data selection comparison-analysis four-graph-comparisons landscape-products bootstrap-draws bootstrap-band-quantile-scan-product leaves-product tree-layout-products landscape-summary-product ridges-product ridge-entropy-product merge-flow-product component-analysis peak-analysis pooled-scatter-product fdr-pooled-scatter-product peak-panels-product threshold-diagnostics-product codon-entropy-analysis bootstrap-codon-entropy-product graph-tree-persistence-product candidate-edge-analysis peak-pair-distances leading-saddle-band graph-descriptive-statistics tables
 
 # What every selected-graph stage reads: the growth rates, the mixture classification and the BY classification of data/processed/classification/.
 selection: sequence-growth-rates functional-classification classification-probability-scans
@@ -65,16 +86,16 @@ selection: sequence-growth-rates functional-classification classification-probab
 # Run the 6-nt toy selection, tree, and 50-draw bootstrap into an isolated output root.
 # The 9-nt codon-entropy stage is intentionally not run.
 toy:
-    FITNESSTREE_OUTPUT_ROOT=output/toy PYTHONPATH=src {{python}} scripts/toy_pipeline.py
+    DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/toy PYTHONPATH=src {{python}} scripts/toy_pipeline.py
 
 # Build and verify the base analysis checkpoint.
 analysis:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build analysis
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build verify-analysis
 
-# Export the science tables and the quantity registry. The registry runs after its upstream stages, and the seven-column table last, which reads saved products; the leading-saddle-band stage runs before the registry (a declared upstream); the bootstrap and branch outputs are read when present (their quantities are named gap rows otherwise).
-tables: selection analysis component-analysis peak-analysis codon-entropy-analysis leading-saddle-band biological-annotation-tables landscape-summary-product
-    FITNESSTREE_REQUIRE_PAPER_ROWS=1 PYTHONPATH=src {{python}} -m dubanevics2026topological.build manuscript-quantities
+# Export the science tables and the quantity registry. The registry runs after its upstream stages, and the seven-column table last, which reads saved products; `processed-collect` runs after the last product stage so that data/processed/ holds the products (landscape_summary included) the table recipes read; the leading-saddle-band stage runs before the registry (a declared upstream); the bootstrap and branch outputs are read when present (their quantities are named gap rows otherwise).
+tables: selection analysis component-analysis peak-analysis codon-entropy-analysis leading-saddle-band biological-annotation-tables landscape-summary-product processed-collect
+    DUBANEVICS2026TOPOLOGICAL_REQUIRE_PAPER_ROWS=1 PYTHONPATH=src {{python}} -m dubanevics2026topological.build manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build tables
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build landscape-summary-table
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build presentation-tables
@@ -124,11 +145,11 @@ published-histogram-figure: comparison-analysis
 
 # Render the study tree persistence metrics figure.
 study-metrics-figure: comparison-analysis manuscript-quantities
-    PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure study_tree_persistence_metrics --variant vanilla
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure published_tree_persistence_metrics --variant vanilla
 
 # Render the study tree persistence biology figure.
 study-biology-figure: comparison-analysis manuscript-quantities
-    PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure study_tree_persistence_biology --variant annotated
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure published_tree_persistence_biology --variant annotated
 
 # Compute the peak uncertainty analysis.
 peak-analysis: selection
@@ -140,7 +161,7 @@ pooled-scatter-product: sequence-growth-rates peak-analysis
 
 # Publish the median-reflected FDR variant's pooled scatter under output/variants/<variant>/, with its own peak checkpoint.
 fdr-pooled-scatter-product: sequence-growth-rates
-    FITNESSTREE_ANALYSIS_VARIANT=threshold=reflected_fdr=by_q=0.05 FITNESSTREE_OUTPUT_ROOT=output/variants/threshold=reflected_fdr=by_q=0.05 PYTHONPATH=src {{python}} -m dubanevics2026topological.build fdr-pooled-scatter-product
+    DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT=threshold=reflected_fdr=by_q=0.05 DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/threshold=reflected_fdr=by_q=0.05 PYTHONPATH=src {{python}} -m dubanevics2026topological.build fdr-pooled-scatter-product
 
 # Publish the four graphs of the peak figure under output/variants/<variant>/: for each of point_papkou_original, point_median_reflected, fdr_by_q0.05_papkou_original and fdr_by_q0.05_median_reflected, its own peak checkpoint, pooled_scatter product and peak_panel_summary (threshold, peak count, sequence counts, largest component). No bootstrap draw; an existing matching checkpoint or product is reused.
 peak-panels-product: selection
@@ -243,18 +264,18 @@ candidate-edge-analysis: selection
 candidate-tree-contrast: selection
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build candidate-tree-contrast
 
-# Fits the growth rates from the BarSeq export (PAPKOU2023_BARSEQ_EXPORT; the stage hashes the export) and collects them into data/processed/growth_rates.
+# Fits the growth rates from the BarSeq export (BARSEQFIT_EXPORT; the stage hashes the export) and collects them into data/processed/growth_rates.
 sequence-growth-rates:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build sequence-growth-rates
     {{just_executable()}} processed-collect
 
 # The growth-rate checkpoint of one analysis variant under output/variants/<variant>/. Every output root keeps its own checkpoint and the bootstrap of a variant reads the one of its root, so a variant bootstrap needs this first. The fit does not depend on the variant, so it is the same fit as sequence-growth-rates and needs the BarSeq export too.
 sequence-growth-rates-by variant:
-    FITNESSTREE_ANALYSIS_VARIANT={{variant}} FITNESSTREE_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build sequence-growth-rates
+    DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT={{variant}} DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build sequence-growth-rates
 
 # A prerequisite of `tables`, `figures` and `all` (every Candidate stage reads its checkpoint):
 # computes the mixture-quantile threshold and the Functional probability classes from the
-# growth-rate checkpoint. Like sequence-growth-rates it needs PAPKOU2023_BARSEQ_EXPORT.
+# growth-rate checkpoint. Like sequence-growth-rates it needs BARSEQFIT_EXPORT.
 functional-classification: sequence-growth-rates
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build functional-classification
 
@@ -264,7 +285,7 @@ bootstrap-smoothed-tree: selection
 
 # The bootstrap of one analysis variant under output/variants/<variant>/: threshold=published_fdr=by_q=0.05 publishes data/processed/bootstrap/published_by.
 bootstrap-smoothed-tree-by variant: selection (sequence-growth-rates-by variant)
-    FITNESSTREE_ANALYSIS_VARIANT={{variant}} FITNESSTREE_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build bootstrap-smoothed-tree
+    DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT={{variant}} DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build bootstrap-smoothed-tree
 
 # The two BY bootstraps (published_by, reflected_by) of data/processed/bootstrap/.
 bootstrap-draws: bootstrap-smoothed-tree (bootstrap-smoothed-tree-by "threshold=published_fdr=by_q=0.05")
@@ -275,12 +296,16 @@ bootstrap-band-quantile-scan: bootstrap-smoothed-tree
 
 # The scan of one BY variant (published_by for threshold=published_fdr=by_q=0.05).
 bootstrap-band-quantile-scan-by variant: (bootstrap-smoothed-tree-by variant)
-    FITNESSTREE_ANALYSIS_VARIANT={{variant}} FITNESSTREE_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build bootstrap-band-quantile-scan
+    DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT={{variant}} DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build bootstrap-band-quantile-scan
 
 # Both scans of data/processed/band_quantile_scan/ (reflected_by and published_by).
 bootstrap-band-scans: bootstrap-band-quantile-scan (bootstrap-band-quantile-scan-by "threshold=published_fdr=by_q=0.05")
 
-# Publish the band quantile scan and survival tables as a saved product (merged into data/processed/band_quantile_scan/reflected_by by `processed-collect`).
+# Import a band-quantile scan folder made elsewhere into data/processed/band_quantile_scan/<state>; meant for the two non-FDR states (published, reflected), the FDR states come from their scan recipes and are refused while a local product exists in output/. Tables under either the old or the new names; draws, seed and band quantile must match config/analysis.toml. Nothing is recomputed; run `just processed-manifest` afterwards.
+import-band-quantile-scan state source:
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.analysis.band_quantile_scan_import {{state}} {{source}}
+
+# Publish the band quantile scan tables (peaks_by_band_quantile, peaks_by_threshold) as a saved product (merged into data/processed/band_quantile_scan/reflected_by by `processed-collect`).
 bootstrap-band-quantile-scan-product: bootstrap-band-scans
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build bootstrap-band-quantile-scan-product
 
@@ -330,33 +355,37 @@ classification-probability-scans: sequence-growth-rates
     PYTHONPATH=src {{python}} -m dubanevics2026topological.threshold.classification_probability_scans
 
 # Opt-in (not a default figure): needs the bootstrap-band-quantile-scan table.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-band-quantile-scan depends on bootstrap-smoothed-tree).
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-band-quantile-scan depends on bootstrap-smoothed-tree).
 bootstrap-band-quantile-scan-figure: bootstrap-band-quantile-scan-product manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure bootstrap_band_quantile_scan --variant annotated
 
 # A default figure of `figures`; this recipe renders it alone from the bootstrap-band-quantile-scan table.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-band-quantile-scan depends on bootstrap-smoothed-tree).
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-band-quantile-scan depends on bootstrap-smoothed-tree).
 bootstrap-band-quantile-scan-seeds-figure: bootstrap-band-quantile-scan-product manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure bootstrap_band_quantile_scan_seeds --variant annotated
 
-# Opt-in (not a default figure): needs the bootstrap-smoothed-tree checkpoint.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
+# A default figure of `figures` (manuscript Figure 8); this recipe renders it alone from the bootstrap-smoothed-tree checkpoint.
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
 bootstrap-biology-figure: bootstrap-smoothed-tree comparison-analysis manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure candidate_tree_bootstrap_biology --variant annotated
 
+# The same figure with the fitness histogram vertical at the left of each tree (unnumbered).
+bootstrap-biology-left-histogram-figure: bootstrap-smoothed-tree comparison-analysis manuscript-quantities
+    PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure candidate_tree_bootstrap_biology_left_histogram --variant annotated
+
 # A default figure of `figures`; this recipe renders it alone from the bootstrap-smoothed-tree checkpoint.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
 bootstrap-tree-histogram-figure: bootstrap-smoothed-tree comparison-analysis
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure bootstrap_tree_histogram --variant annotated
 
 # A default figure of `figures`; this recipe renders it alone. It consumes the bootstrap-codon-entropy-product (populations, entropy sweeps, precomputed render tables).
 # Needs the bootstrap-smoothed-tree checkpoint at build time for the band view used to derive the tables.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
 bootstrap-codon-entropy-figure: bootstrap-smoothed-tree comparison-analysis bootstrap-codon-entropy-product manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure bootstrap_codon_entropy --variant annotated
 
 # A default figure of `figures`; this recipe renders it alone from the bootstrap-smoothed-tree checkpoint.
-# PAPKOU2023_BARSEQ_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
+# BARSEQFIT_EXPORT must be set even on a cache hit (bootstrap-smoothed-tree depends on sequence-growth-rates, which hashes the export).
 bootstrap-global-stability-figure: bootstrap-smoothed-tree comparison-analysis manuscript-quantities
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build figures --figure bootstrap_global_stability --variant annotated
 
@@ -374,7 +403,9 @@ candidate-edge-figure: candidate-edge-analysis
 branch-decomposition: selection
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build branch-decomposition
 
-# Peak-pair distances and Mantel tests on the band-simplified tree of the median-reflected Benjamini-Yekutieli Candidate graph (docs/peak-pair-distance-design.md). Reads the bootstrap checkpoint and never draws; builds the Candidate split tree from data/raw/ (about a minute). Writes output/variants/threshold=reflected_fdr=by_q=0.05/analysis/peak_pair_distances/. Not part of `all` or `figures`.
+# Peak-pair distances and Mantel tests on the band-simplified tree of the median-reflected Benjamini-Yekutieli Candidate graph (docs/peak-pair-distance-design.md). Reads the bootstrap checkpoint and never draws; builds the Candidate split tree from data/raw/ (about a minute). Writes output/variants/threshold=reflected_fdr=by_q=0.05/analysis/peak_pair_distances/. A step of `compute` (so of `all`), listed after `bootstrap-draws`; run alone it needs only the finished bootstrap (a matching checkpoint in output/ or data/processed/bootstrap/) and data/raw/, and runs no other recipe. `just processed-manifest` collects its tables into data/processed/stage_outputs/. Not part of `figures`, which reads them from data/processed/.
+# Expect a RuntimeWarning that the bootstrap's growth-rate BarSeq digests were not compared with the mirror: the variant's own growth-rate checkpoint is not built by `all`, so the warning is expected.
+# It always writes under the repository's output/, whatever output root is overridden (the stage pins its variant's root under the repository root).
 peak-pair-distances:
     PYTHONPATH=src {{python}} -m dubanevics2026topological.build peak-pair-distances
 
@@ -384,7 +415,7 @@ leading-saddle-band: selection
 
 # Analysis variants: config/variants/<name>.toml merged over config/analysis.toml (fdr_by_q0.05_median_reflected, fdr_by_q0.05_papkou_original). A variant selects its Candidate graph from the processed FDR classification table and runs under its own output root, output/variants/<name>/, so no default output is touched. It needs no mixture functional-classification.
 variant-comparison-analysis variant:
-    FITNESSTREE_ANALYSIS_VARIANT={{variant}} FITNESSTREE_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build comparison-analysis
+    DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT={{variant}} DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/{{variant}} PYTHONPATH=src {{python}} -m dubanevics2026topological.build comparison-analysis
 
 # Three-variant graph comparison (published point estimates, Papkou BY nominal 5%, median-reflected BY nominal 5%) into output/analysis/fdr_graph_comparison/.
 fdr-graph-comparison:

@@ -6,36 +6,45 @@ Reproducible full Papkou2023 analysis and publication figures. Manuscript text a
 
 ## Start
 
-Install uv and just (`brew install just` on macOS with Homebrew; the repository was translated against just 1.58.0). Everything runs locally; there is no cluster workflow.
+Everything runs locally; there is no cluster workflow. Needed before `just all`:
+
+- `uv` and `just` (`brew install just` on macOS with Homebrew; the repository was translated against just 1.58.0).
+- A checkout of https://github.com/oist/barseqfit at tag `v0.2.1` next to this repository (the justfile default `BARSEQFIT=../barseqfit`).
+- R 4.1.3 with `renv` for the barseqfit export (`just barseqfit-export` restores the renv library in the barseqfit checkout). Set `RSCRIPT` to that Rscript. On Apple silicon renv compiles most packages from source, so a compiler toolchain is needed; on Linux the `libuv` headers are needed for the R package `fs`.
+- Any R with the `igraph` package for `just make-raw`.
+- The environment variable `PAPKOU2023RUGGED_DATA` (see `.env.example`) for the folder that stores the 2.9 GB download.
 
 ```sh
 uv sync --locked
 just all            # download, compute, collect into data/processed/, write MANIFEST.tsv, render the figures
 just figures        # render only, from data/processed/ (it checks MANIFEST.tsv first and computes nothing)
-just fetch-data     # unavailable until a data/processed/ deposit is published (none exists yet); run `just all` to produce data/processed/
+just fetch-data     # download the published data/processed/ (Zenodo, results version 1.0.3) and check MANIFEST.tsv; the alternative to `just all`
+just toy            # smoke test, about 1 minute: the 6-nt toy landscape; compare with tests/data/toy/EXPECTED.md
 ```
 
-`just all` is `compute`, `processed-manifest` and `figures`. `compute` downloads the Papkou et al. 2023 record (`fetch-papkou2023`), rebuilds `data/raw/` (`make-raw`), exports the BarSeq counts with barseqfit (`barseq-export`, which runs `just export-papkou` in the barseqfit checkout `$BARSEQFIT`, default `../barseqfit`), then runs every stage from the growth rates to the quantity registry. Each stage output is collected into `data/processed/` under its state name and `processed-manifest` writes `MANIFEST.tsv` (path, bytes, sha256) last.
+There are two routes to the figures. The figures-only route is `uv sync --locked`, `just fetch-data`, `just figures`: `fetch-data` downloads the results deposit (the Zenodo record named by `zenodo_record` in `config/data.toml`, version 1.0.3 of concept DOI [10.5281/zenodo.24545427](https://doi.org/10.5281/zenodo.24545427)), checks every md5 and `MANIFEST.tsv`, and `figures` renders from it without computing or drawing anything. The full route is `just all`. Measured run times (about 7.5 hours and 6.5 GB peak memory on an 8-core, 16 GB laptop; about 4.5 hours with only the Topographer-FDR bootstrap) are in [docs/runtime.md](docs/runtime.md).
+
+`just all` is `compute`, `processed-manifest` and `figures`. `compute` downloads the Papkou et al. 2023 record (`fetch-papkou2023`), rebuilds `data/raw/` (`make-raw`), exports the BarSeq counts with barseqfit (`barseqfit-export`, which runs `just export-papkou` in the barseqfit checkout `$BARSEQFIT`, default `../barseqfit`, writing to `BARSEQFIT_EXPORT` when that is set), then runs every stage from the growth rates to the quantity registry, among them `peak-pair-distances` (the peak-pair tables of Supplementary S15, listed after the bootstraps it reads). Each stage output is collected into `data/processed/` under its state name and `processed-manifest` writes `MANIFEST.tsv` (path, bytes, sha256) last.
 
 ### The processed-data folder
 
-`data/processed/` (ignored by Git) is the single folder of finished results; `just all` produces it. No `data/processed/` deposit exists yet, so `just fetch-data` stays unavailable until one is published. The directory name is the identity: `growth_rates/`, `classification/<published|reflected>/`, `bootstrap/<published_by|reflected_by>/`, `band_quantile_scan/<published_by|reflected_by>/`, `landscape/`, `tree/`, `leaves/`, `tree_layout/`, `tree_annotations/`, `landscape_summary/`, `ridges/`, `ridge_entropy_sweeps/` and `merge_flow/` (each `<state>/`, the seven states being `full`, `published`, `reflected`, `published_by`, `published_by_band`, `reflected_by`, `reflected_by_band`), `comparison/`, `peak_panels/` and `pooled_scatter/` (per graph; the default output root is `default`), `raw/` (the four `data/raw` files with their README, credit to Papkou et al. under CC-BY-4.0; `just figures` restores them to `data/raw/`), `stage_outputs/` (verbatim copies of the checkpoints, records and tables the figures read from `output/`, restored by `just figures`), and `threshold_diagnostics/`, `codon_entropy/`, `bootstrap_codon_entropy/`, `graph_tree_persistence/`, `manuscript_quantities/`, `presentation_tables/` and `graph_descriptive_statistics/`. Products keep their own `manifest.json`; `just check-manifest` compares the whole folder with `MANIFEST.tsv` and fails on a missing, extra, resized or modified file.
+`data/processed/` (ignored by Git) is the single folder of finished results; `just all` produces it. It is published as the results record (concept DOI [10.5281/zenodo.24545427](https://doi.org/10.5281/zenodo.24545427), version 1.0.3), and `just fetch-data` downloads it; `just deposit-archive` builds the zip it unpacks (`data/interim/deposit/dubanevics2026topological-results-<version>.zip`) from a `data/processed/` that passes `just check-manifest`. The records inside carry, as provenance labels, the commit each was computed at: the v1.0.2 release commit (`975ad23d`) or a commit of the private development history, which is not in this repository (the latest is `1cfc0856`; the functional-threshold scan record predates release 1.0.0; some records are marked as computed with uncommitted changes). Known limit of results version 1.0.3: the functional-threshold scan record (`stage_outputs/analysis/functional_threshold_scan/`) was computed on 2026-10-25, before release 1.0.0, from an earlier growth-rate table and classification than the ones in the deposit; its files are intact, but its recorded identity does not match the current classification, so the loader treats it as stale and the `functional_threshold_scan.*` rows of the manuscript-quantity registry are empty gaps. No numbered figure or table reads it; `just functional-threshold-scan` recomputes it and a later results version will publish it. The package versions stamped in the records are barseqfit v0.2.1 and topographer v0.5.0 or v0.5.1, which differ in release metadata only. A stored result is reused only while its key, made of the scientific settings and inputs of its stage, matches the current ones; the commit and package stamps are labels and are not part of that key. Release 1.0.3 changes only this package's version line in `uv.lock`. The directory name is the identity: `growth_rates/`, `classification/<published|reflected>/`, `bootstrap/<published_by|reflected_by>/`, `band_quantile_scan/<published_by|reflected_by>/`, `landscape/`, `tree/`, `leaves/`, `tree_layout/`, `tree_annotations/`, `landscape_summary/`, `ridges/`, `ridge_entropy_sweeps/` and `merge_flow/` (each `<state>/`, the seven states being `full`, `published`, `reflected`, `published_by`, `published_by_band`, `reflected_by`, `reflected_by_band`), `comparison/`, `peak_panels/` and `pooled_scatter/` (per graph; the default output root is `default`), `raw/` (the four `data/raw` files with their README, credit to Papkou et al. under CC-BY-4.0; `just figures` restores them to `data/raw/`), `stage_outputs/` (verbatim copies of the checkpoints, records and tables the figures read from `output/`, the peak-pair tables `peak_pair_distances.parquet` and `peak_pair_mantel.parquet` among them, restored by `just figures`), and `threshold_diagnostics/`, `codon_entropy/`, `bootstrap_codon_entropy/`, `graph_tree_persistence/`, `manuscript_quantities/`, `presentation_tables/` and `graph_descriptive_statistics/`. Products keep their own `manifest.json`; `just check-manifest` compares the whole folder with `MANIFEST.tsv` and fails on a missing, extra, resized or modified file.
 
-Only the two BY graphs have a bootstrap, so the band-quantile scan figure shows those two graphs.
+`just all` bootstraps the two FDR graphs (Topographer-FDR, Papkou-FDR). The band-quantile scan grid draws those two panels, and also the two non-FDR panels (Topographer, Papkou) when their scan folders are present in `data/processed/band_quantile_scan/`: either imported with `just import-band-quantile-scan <state> <source>` (meant for the two non-FDR states; an FDR state is refused while a local scan product for it exists in `output/`) or recomputed with the two `just bootstrap-band-quantile-scan-by <variant>` runs, each a 10,000-draw bootstrap.
 
-Topographer is pinned to tag `v0.5.0` and barseqfit to tag `v0.2.0` (see `[tool.uv.sources]` in `pyproject.toml`). Source data are local and ignored by Git; an exact public acquisition/conversion recipe is not yet established.
+Topographer is pinned to tag `v0.5.1` and barseqfit to tag `v0.2.1` (see `[tool.uv.sources]` in `pyproject.toml`). Source data are local and ignored by Git; `just fetch-papkou2023`, `just make-raw` and `just barseqfit-export` acquire and convert them.
 
 ### BarSeq export input
 
-The candidate-tree contrast reads count tables exported by the barseqfit repository (https://github.com/oist/barseqfit, tag `v0.2.0`). Run `just export-papkou` there to write `counts.parquet`, `samples.parquet` and `sequences.parquet` into one folder. `just barseq-export` does this for you and sets `PAPKOU2023_BARSEQ_EXPORT` to the folder barseqfit writes (`$BARSEQFIT_SCRATCH`, default `$BARSEQFIT/.scratch/papkou2023`). To use another folder, copy `.env.example` to `.env` and set `PAPKOU2023_BARSEQ_EXPORT` to it (`just` loads `.env`; the barseqfit folder is only the fallback when the variable is unset or empty). Set `PAPKOU2023RUGGED_DATA` there as well for `just fetch-papkou2023` and `just make-raw`. A variable exported in your shell overrides the value in `.env`. The `.env` file is read from the checkout (or worktree) root, so each worktree needs its own.
+The candidate-tree contrast reads count tables exported by the barseqfit repository (https://github.com/oist/barseqfit, tag `v0.2.1`). Run `just export-papkou` there to write `counts.parquet`, `samples.parquet` and `sequences.parquet` into one folder. `just barseqfit-export` does this for you and sets `BARSEQFIT_EXPORT` to the folder barseqfit writes (`$BARSEQFIT_SCRATCH`, default `$BARSEQFIT/.scratch/papkou2023`). To use another folder, copy `.env.example` to `.env` and set `BARSEQFIT_EXPORT` to it (`just` loads `.env`; the barseqfit folder is only the fallback when the variable is unset or empty). Set `PAPKOU2023RUGGED_DATA` there as well for `just fetch-papkou2023` and `just make-raw`. A variable exported in your shell overrides the value in `.env`. The `.env` file is read from the checkout (or worktree) root, so each worktree needs its own.
 
 ## Work on figures
 
 ```sh
-uv run marimo edit notebooks/linked_tree_persistence.py
-uv run marimo edit notebooks/full_tree_persistence.py
-uv run marimo edit notebooks/tree_comparison.py
-uv run marimo edit notebooks/peak_uncertainty.py
+uv run marimo edit notebooks/papkou2023_linked_tree_persistence.py
+uv run marimo edit notebooks/papkou2023_full_tree_persistence.py
+uv run marimo edit notebooks/papkou2023_tree_comparison.py
+uv run marimo edit notebooks/papkou2023_peak_uncertainty.py
 just watch
 ```
 
@@ -45,7 +54,7 @@ Scientific settings live in `config/analysis.toml`. The publication build suppor
 
 The separate component analysis computes ordinary H0 minima, relative H1 maxima (superlevel component connectivity, not independent graph cycles), and extended-positive H0 for the global range. It exports a death-value frequency and threshold diagnostic report. The Topographer threshold is exploratory; a scalar gap is not a calibrated measurement-error estimate. Run `just component-analysis` to refresh this product or `just full-tree-figure` to render the full-graph tree, persistence and histogram figure from the cache.
 
-Run `just peak-figure` for the four-graph comparison (rows Papkou graph and Topographer + FDR graph,
+Run `just peak-figure` for the four-graph comparison (rows Papkou graph and Topographer-FDR graph,
 columns Nominal and `BY q = 0.05`; each graph is read from its own analysis variant,
 saved by `just peak-panels-product` under `output/variants/<variant>/`, ADR
 2026-11-19-peak-analysis-per-variant): the pooled standard error of the growth rate on x and
@@ -73,14 +82,14 @@ keeps the browser preview below Marimo's output-size limit.
 See the [design](docs/peak-significance-design.md) and
 statistical decision.
 
-The published-threshold metric figure reuses the cached Papkou2023 landscape and renders tree–persistence rows for branch vertex count, amino-acid endpoint Hamming distance, and Horton–Strahler order. Its appearance-only controls live in `notebooks/study_tree_persistence_metrics.py`; run `just study-metrics-figure` to refresh the vanilla figure. See the [validation note](docs/study-metric-figure-validation.md) for saved-table counts and rendering checks.
+The published-threshold metric figure reuses the cached Papkou2023 landscape and renders tree–persistence rows for branch vertex count, amino-acid endpoint Hamming distance, and Horton–Strahler order. Its appearance-only controls live in `notebooks/papkou2023_published_tree_persistence_metrics.py`; run `just study-metrics-figure` to refresh the vanilla figure. See the [validation note](docs/study-metric-figure-validation.md) for saved-table counts and rendering checks.
 
 The study biological figure uses the same landscape and panel geometry in two
 rows: stop-codon containing maxima above, adjacent-saddle synonymous terminal leaf
 branches below. Run
 `just study-biology-figure` to export its annotated PNG (SVG via `just figures-svg`); the sequence-keyed
 biological evidence tables come from `just biological-annotation-tables`; appearance controls live in
-`notebooks/study_tree_persistence_biology.py`. The lower row highlights
+`notebooks/papkou2023_published_tree_persistence_biology.py`. The lower row highlights
 whole terminal leaf branches when the peak amino-acid sequence matches its
 first adjacent descending saddle. Matching persistence triangles use that same
 comparison, which can differ from the persistence death partner. Stop maxima
@@ -127,7 +136,7 @@ The paired tree/persistence figure shares the fitness domain. It is a side-by-si
 
 `just candidate-tree-contrast` fits one barseqfit pair contrast per edge of the Candidate split tree and exports `papkou2023_candidate_tree_contrast_pairs` and `papkou2023_candidate_tree_contrast_edges` (CSV and Parquet) under `output/tables/`. It is not part of `just all` or `just figures` because it needs the BarSeq export named in `.env`. The bootstrap stage no longer reads it (singleton check removed, ADR `2026-10-22-pooled-standard-error-for-bootstrap`). See the [design note](docs/candidate-tree-contrast-design.md).
 
-`just sequence-growth-rates` fits one growth rate `r` per sequence of the Candidate network (plus the wild type) with `barseqfit.fit_sequences`, with a pooled and an across-replicate standard error, and exports `papkou2023_sequence_growth_rates` (CSV and Parquet) under `output/tables/`, plus the checkpoint `output/analysis/sequence_growth_rates/` with `diagnostics.json`. The stage fails closed on any non-converged fit or missing replicate SE, and on any sequence where `r - r_wt` differs from the published `s` by more than `identity_tolerance`. Settings are in `[sequence_growth_rates]` in `config/analysis.toml`. It needs the BarSeq export (`just barseq-export`) and is the first stage of `just all`; `just figures` never runs it. See the [bootstrap smoothing design](docs/bootstrap-smoothing-design.md).
+`just sequence-growth-rates` fits one growth rate `r` per sequence of the Candidate network (plus the wild type) with `barseqfit.fit_sequences`, with a pooled and an across-replicate standard error, and exports `papkou2023_sequence_growth_rates` (CSV and Parquet) under `output/tables/`, plus the checkpoint `output/analysis/sequence_growth_rates/` with `diagnostics.json`. The stage fails closed on any non-converged fit or missing replicate SE, and on any sequence where `r - r_wt` differs from the published `s` by more than `identity_tolerance`. Settings are in `[sequence_growth_rates]` in `config/analysis.toml`. It needs the BarSeq export (`just barseqfit-export`) and is the first stage of `just all`; `just figures` never runs it. See the [bootstrap smoothing design](docs/bootstrap-smoothing-design.md).
 
 `just bootstrap-smoothed-tree` bootstraps the nominal Candidate split tree: it draws `n_replicates` landscapes from `Normal(raw_fitness, se_pooled)` per sequence (the pooled standard error of the growth rate, ADR `2026-10-22-pooled-standard-error-for-bootstrap`; the run's fingerprint records this noise model, so it never matches a run made with the replicate standard error), rebuilds the split tree in each draw and counts, per pair of sequences, how often they sit on the same terminal branch. Sets of sequences that stick together in at least `core_threshold` of the draws are peak cores. A nominal hill that no core meets is absorbed into its saddle; of the hills one core spans, only the one with the highest nominal peak is kept; the elder rule still protects the elder arm at each saddle. A second run on a flat landscape (same seed and draws) gives the chance level for the cores and a false-hill rate. The global verdict is a bootstrap confidence band (Fasy et al. 2014): `c` is the `band_quantile` quantile of the real draws' bottleneck distance to the nominal ordinary H0 persistence diagram (the global maximum paired with the root, so every pair has a finite birth and death), and nominal points with persistence above `2c` are distinguishable from noise. It exports `papkou2023_bootstrap_hills`, `papkou2023_bootstrap_cores`, `papkou2023_bootstrap_vertex_roles` and `papkou2023_bootstrap_draw_stats` (CSV and Parquet) under `output/tables/`, plus the working slot `output/analysis/bootstrap_smoothed_tree/` (not the checkpoint itself, see below) with `pair_frequency.parquet`, `cores.parquet`, `hills.parquet`, `vertex_roles.parquet`, `draw_stats.parquet` and `summary.json` (outcome and core-relation counts, global verdict, flat-landscape false-hill rate, consensus peaks). The recipe depends on `sequence-growth-rates`, so it needs the BarSeq export environment variable. `n_jobs > 1` uses a spawn process pool; the build entry point is guarded for it. Settings are in `[bootstrap_smoothed_tree]` in `config/analysis.toml`; `n_jobs` does not change the result. The checkpoint, the one verified copy, is published to `output/checkpoints/bootstrap_smoothed_tree/` (ADR 0013); the working slot `output/analysis/bootstrap_smoothed_tree/` is a byte-for-byte export of it, the layout the figures and tables read, and a reader refuses a slot that differs from the checkpoint of the same run (`just bootstrap-smoothed-tree` exports it again). When `output/` has no matching checkpoint, the loader restores the one in `data/processed/bootstrap/<state>/checkpoint` that matches the configuration, without drawing anything. The recipe is a step of `just compute`. `just bootstrap-biology-figure` renders `candidate_tree_bootstrap_biology` (the nominal tree and the band-simplified tree, each beside its persistence diagram with the strip of persistence up to `τ = 2c` shaded and peaks marked filled mid-grey (survives) or filled black (absorbed) by whether they survive τ), `just bootstrap-tree-histogram-figure` and `just bootstrap-codon-entropy-figure` render `bootstrap_tree_histogram` and `bootstrap_codon_entropy` (the candidate tree-histogram and codon entropy figures on the band-simplified tree) and `just bootstrap-global-stability-figure` renders `bootstrap_global_stability` (the nominal-landscape bottleneck distances with `c` marked above the flat ones as a sanity check, beside the nominal persistence diagram with the band of persistence up to `2c` shaded); they read the working slot, not the checkpoint. See the [bootstrap smoothing design](docs/bootstrap-smoothing-design.md).
 
@@ -143,7 +152,7 @@ Publication PNGs in `output/figures/` can be committed as reviewable figure snap
 
 ### Candidate fitness histogram and comparison scales
 
-`candidate_tree_histogram` pairs the Candidate split tree with a 200-bin fitness histogram. Every vertex in the selected graph contributes once, including retained fringe and noncritical vertices. Fitness is vertical; touching gray bars show vertex count horizontally. Use `just candidate-histogram-figure` to render from the saved comparison checkpoint, or open `notebooks/candidate_tree_histogram.py` for appearance controls and explicit export.
+`candidate_tree_histogram` pairs the Candidate split tree with a 200-bin fitness histogram. Every vertex in the selected graph contributes once, including retained fringe and noncritical vertices. Fitness is vertical; touching gray bars show vertex count horizontally. Use `just candidate-histogram-figure` to render from the saved comparison checkpoint, or open `notebooks/papkou2023_candidate_tree_histogram.py` for appearance controls and explicit export.
 
 The Full/Published/Candidate tree comparison uses common fitness limits and one logarithmic branch-count color domain with one shared legend. Compared histogram panels retain independently observed-range bins while sharing displayed fitness and count limits. See the [approved design and implementation buckets](docs/fitness-histogram-design.md).
 
@@ -151,19 +160,19 @@ Full and Published equivalents are `full_tree_histogram` and `published_tree_his
 
 ## Software
 
-This is version 1.0.2 of the code (tag `v1.0.2`). Concept DOI (all versions of the code): [10.5281/zenodo.24550751](https://doi.org/10.5281/zenodo.24550751).
+This is version 1.0.3 of the code (tag `v1.0.3`). Concept DOI (all versions of the code): [10.5281/zenodo.24550751](https://doi.org/10.5281/zenodo.24550751).
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24550751.svg)](https://doi.org/10.5281/zenodo.24550751)
 
 The analysis uses two packages:
 
-- barseqfit 0.2.0 (https://github.com/oist/barseqfit): fitness and fitness-difference estimates from barcode sequencing counts. Concept DOI: [10.5281/zenodo.24548492](https://doi.org/10.5281/zenodo.24548492).
-- topographer 0.5.0 (https://github.com/oist/topographer): merge trees for graphs carrying a scalar on each vertex. Concept DOI: [10.5281/zenodo.24548494](https://doi.org/10.5281/zenodo.24548494).
+- barseqfit 0.2.1 (https://github.com/oist/barseqfit): fitness and fitness-difference estimates from barcode sequencing counts. Concept DOI: [10.5281/zenodo.24548492](https://doi.org/10.5281/zenodo.24548492).
+- topographer 0.5.1 (https://github.com/oist/topographer): merge trees for graphs carrying a scalar on each vertex. Concept DOI: [10.5281/zenodo.24548494](https://doi.org/10.5281/zenodo.24548494).
 
-The DOIs resolve to the latest archived version. The pinned tags 0.2.0 and 0.5.0 differ from the first archived versions (0.2.1 and 0.5.1) in release metadata only.
+The DOIs resolve to the latest archived version. The pinned tags 0.2.1 and 0.5.1 are the Zenodo-archived versions; they differ from the earlier 0.2.0 and 0.5.0 in release metadata only, and the earlier bootstrap runs were made with the 0.2.0 and 0.5.0 code.
 
 If you use them, please cite each package using the `CITATION.cff` in its repository.
 
 ## Data
 
-The result files of the analysis run are archived at [doi:10.5281/zenodo.24545428](https://doi.org/10.5281/zenodo.24545428). They are the results the tracked figures and tables were rendered from. They use the folder layout and working names of release 1.0.0, not the `data/processed/` layout; the README of the deposit maps the names. `just fetch-data` cannot read this deposit.
+The result files of the analysis run are archived at [doi:10.5281/zenodo.24545427](https://doi.org/10.5281/zenodo.24545427) (concept DOI, all versions; version 1.0.3 is the one this code release reads). They are the results the tracked figures and tables were rendered from, in the `data/processed/` layout, and `just fetch-data` reads them. Version 1.0.0 of that record used an older folder layout and working names and is superseded by 1.0.3.

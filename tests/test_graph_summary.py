@@ -173,6 +173,6 @@ def test_comparison_science_fingerprint_tracks_metrics_not_presentation(
     }
     cache.comparison_stage(settings)
     assert captured[0]["settings"] == captured[1]["settings"]
-    sources = str(captured[0]["settings"]["sources"])
-    assert "/analysis/graph_summary.py" in sources
-    assert "/tables/graph_summary.py" not in sources
+    assert "sources" not in captured[0]["settings"]
+    # Code files are a label: they never reach the stage settings that are keyed.
+    assert "/tables/graph_summary.py" not in str(captured[0]["settings"])

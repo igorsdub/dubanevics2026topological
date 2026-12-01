@@ -125,7 +125,6 @@ def test_built_figure_variants_encode_one_full_tree_count_domain(monkeypatch):
                 figure_id: {
                     "title": "Legacy title to suppress",
                     "colorbar_x_fraction": 0.9,
-                    "count_legend_ticks": [2, 3],
                     "tree": {"width": 420, "height": 250},
                     "persistence": {"width": 250, "height": 250},
                 }
@@ -243,9 +242,8 @@ def test_built_figure_variants_encode_one_full_tree_count_domain(monkeypatch):
                 found.extend(text_marks(value))
         return found
 
-    # The figure's own count_legend_ticks reach the colour bar, not only the
-    # global rendering table (the default ticks here would be just 2).
-    assert {"2", "3"} <= set(text_marks(linked))
+    # The shared tick set reaches the colour bar, up to the largest count.
+    assert {"1"} <= set(text_marks(linked))
 
     def gradient_rects(node):
         if isinstance(node, dict):
@@ -298,9 +296,9 @@ def test_built_figure_variants_encode_one_full_tree_count_domain(monkeypatch):
         layer["mark"]
         for layer in diagram["layer"]
         if layer.get("mark", {}).get("type") == "text"
-        and layer["mark"].get("text") in {"peak", "valley"}
+        and str(layer["mark"].get("text")).split(" (")[0] in {"peaks", "valley"}
     ]
-    assert [mark["text"] for mark in entries] == ["peak"]
+    assert [mark["text"].split(" (")[0] for mark in entries] == ["peaks"]
     assert entries[0]["y"] <= 250
     assert all(mark["x"] > 125 for mark in entries)
 

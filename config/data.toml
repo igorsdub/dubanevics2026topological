@@ -52,9 +52,9 @@ md5_file = "config/papkou2023_authors_scripts.md5"
 store_dir = "ampseq-nextflow"
 source_env = "PAPKOU2023_AMPSEQ_DIR"
 
-# Our own Zenodo record for the processed-data folder (data/processed, MANIFEST.tsv at its root). No such deposit exists yet, so this stays empty and `just fetch-data` is unavailable until one is published.
+# Our own Zenodo record for the processed-data folder (data/processed, MANIFEST.tsv at its root). The record id is the numeric Zenodo record of version 1.0.3 of the results (version DOI 10.5281/zenodo.24706070; concept DOI 10.5281/zenodo.24545427); `just fetch-data` calls the record API with it, not with a DOI or the concept id. The archive is built by `just deposit-archive`. The record holds that zip only (no separate README file: a record-level README.md would be routed onto data/processed/README.md and break the manifest check).
 [ours]
-zenodo_record = ""
+zenodo_record = "24706070"
 # Files are routed by the first matching glob; {store} is the Papkou store, paths are relative
 # to the repository root. An archive (.zip) is unpacked into its destination; any other
 # file is copied there. Files that match nothing go to data/processed/.
@@ -74,15 +74,6 @@ dest = "{store}"
 [[ours.destinations]]
 match = "*"
 dest = "data/processed"
-
-# Byte hashes of the tables the manuscript numbers were first made from. Reference values only: a
-# recompute that differs warns and writes a delta report (threshold/reference_drift.py); it never
-# fails. A copy of the reference tables, searched by file name under $FITNESSTREE_REFERENCE_DIR,
-# lets the report give class-count and value differences.
-[reference_hashes]
-growth_rates_sha256 = "9556393f4b97f7b8f4ec6ceb454391405a07e0f8b5a96531e1fc23b11d9e1877"
-classification_median_reflected_sha256 = "3c16ddf2f1ab6276ac086b554bfc1b200f4998d3b236cf5ae8109276d7029457"
-classification_papkou_original_sha256 = "d8509b632a8d47611ee51b0dd200328df7533d5949e768fef607d3b4131ff229"
 
 # Standing shape check run by `just make-raw` (counts are also recorded in data/raw/README.md).
 [raw_shape]

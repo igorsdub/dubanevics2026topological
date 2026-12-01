@@ -42,7 +42,6 @@ from . import (
     dataset_input_path,
     get_run_context,
     load_settings,
-    source_key,
 )
 from .barseq_inputs import (
     BarseqExport,
@@ -382,20 +381,6 @@ def _fingerprint_without_export(
         for key in ("fitness_wt", "fitness_diff")
         for path in (
             dataset_input_path(scientific["dataset"][key], context, root=ROOT),
-        )
-    }
-    files |= {
-        source_key(path): _sha256(path)
-        for path in (
-            Path(__file__).resolve(),
-            Path(__file__).resolve().parents[1] / "landscape" / "selection.py",
-            Path(__file__).resolve().parents[1]
-            / "threshold"
-            / "functional_threshold.py",
-            Path(__file__).resolve().parents[1] / "landscape" / "selected_landscape.py",
-            Path(__file__).resolve().parents[1] / "landscape" / "full_population.py",
-            Path(__file__).with_name("barseq_inputs.py").resolve(),
-            ROOT / "uv.lock",
         )
     }
     return {

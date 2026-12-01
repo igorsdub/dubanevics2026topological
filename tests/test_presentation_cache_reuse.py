@@ -71,7 +71,7 @@ def test_appearance_change_reuses_saved_tree_and_population(tmp_path, monkeypatc
     baseline_branches = view.branch_table.clone()
     shutil.copytree(analysis_package.ROOT / "config", tmp_path / "config")
     monkeypatch.setattr(analysis_package, "ROOT", tmp_path)
-    monkeypatch.delenv("FITNESSTREE_ANALYSIS_VARIANT", raising=False)
+    monkeypatch.delenv("DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT", raising=False)
     settings = load_settings()
     figure_id = "candidate_tree_histogram"
     figures_toml = tmp_path / "config/figures.toml"

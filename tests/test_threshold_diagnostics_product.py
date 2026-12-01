@@ -231,6 +231,35 @@ def test_producer_and_loader_share_declaration_identity(tmp_path, monkeypatch, r
     assert loaded_id == product.manifest.scientific_id_sha256
 
 
+def test_loader_finds_the_collected_product_without_an_output_copy(tmp_path, monkeypatch):
+    import shutil
+
+    import dubanevics2026topological.build.threshold_diagnostics_product as tdp
+    from dubanevics2026topological.build.saved_figure_inputs import (
+        load_threshold_diagnostics_product,
+    )
+    from dubanevics2026topological.results import processed
+
+    context = RunContext(root=tmp_path, output_root=tmp_path / "output", env={})
+    _install_synthetic_for_threshold(
+        context, monkeypatch=monkeypatch, declaration={"rule": "mixture_quantile", "decimals": 6}
+    )
+    _install_mixture_summary(monkeypatch)
+    build_threshold_diagnostics_product(context=context)
+    settings = tdp.load_settings(context=context)
+    _, built_id = load_threshold_diagnostics_product(context, settings=settings)
+
+    processed.publish(
+        next((context.output_root / "threshold_diagnostics").glob("*/")),
+        "threshold_diagnostics",
+        None,
+        root=context.processed_root,
+    )
+    shutil.rmtree(context.output_root / "threshold_diagnostics")
+    diags, loaded_id = load_threshold_diagnostics_product(context, settings=settings)
+    assert loaded_id == built_id and diags
+
+
 def test_threshold_diagnostics_product_missing_raises(tmp_path, monkeypatch):
     context = RunContext(
         root=tmp_path,

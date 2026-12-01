@@ -22,6 +22,7 @@ from __future__ import annotations
 import dataclasses
 import gc
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -40,10 +41,13 @@ from ..analysis.peak_uncertainty import (
 from ..figures.peak_uncertainty import PANEL_VARIANTS, SCATTER_TABLE
 from ..landscape.products import _publish
 from ..landscape.selection import prepare_candidate_landscape, selection_identity
-from ..results import MissingProductError, RunContext, load
+from ..results import MissingProductError, RunContext, load, processed
+from ..results.processed import STATE_OF_VARIANT
 from ..threshold.functional_threshold import configured_declaration
 from .pooled_scatter_product import _peak_inputs
 from .saved_figure_inputs import load_pooled_scatter_product
+
+logger = logging.getLogger(__name__)
 
 PRODUCT_TYPE = "peak_panel_summary"
 GRAPH = "candidate_clamped"
@@ -374,13 +378,51 @@ def build_peak_panels(
     return built
 
 
+def with_synonymous_flag(
+    scatter: pl.DataFrame, leaves: pl.DataFrame, *, variant: str = ""
+) -> pl.DataFrame:
+    """``scatter`` with the leaves table's ``is_synonymous`` joined on as a Boolean column.
+
+    Joined on the scatter's ``dna_sequence`` = the leaves' ``peak_dna_sequence``. Non-peaks,
+    peaks absent from the leaves and the root endpoint (null flag) end up ``False``, never
+    null. If the leaves' peak set differs from the scatter's ``is_peak`` rows, a warning
+    gives both counts and only the intersection is flagged. Load-time only: the saved
+    scatter product is not changed.
+    """
+    flags = leaves.select(
+        pl.col("peak_dna_sequence").alias("dna_sequence"),
+        pl.col("is_synonymous").cast(pl.Boolean),
+    ).unique(subset="dna_sequence", keep="first", maintain_order=True)
+    peaks = set(scatter.filter(pl.col("is_peak"))["dna_sequence"].to_list())
+    leaf_peaks = set(flags["dna_sequence"].to_list())
+    if peaks != leaf_peaks:
+        logger.warning(
+            "%s: the leaves table has %d peaks but the scatter marks %d; "
+            "only the %d in both are coloured as synonymous.",
+            variant or "peak panel",
+            len(leaf_peaks),
+            len(peaks),
+            len(peaks & leaf_peaks),
+        )
+    base = scatter.drop("is_synonymous") if "is_synonymous" in scatter.columns else scatter
+    joined = base.join(flags, on="dna_sequence", how="left")
+    return joined.with_columns(
+        (pl.col("is_peak") & pl.col("is_synonymous").fill_null(False)).alias("is_synonymous")
+    )
+
+
 def load_peak_panels(
     base: RunContext, settings: Mapping[str, Any]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
-    """The four saved panels of the figure: ``({variant: payload}, {variant: summary id})``.
+    """The four saved panels of the figure: ``({variant: payload}, {product key: id})``.
+
+    The ids hold, per variant, the summary's id under ``variant`` and the id of the
+    processed leaves product that supplied the synonymous flag under ``variant/leaves``.
 
     A payload is ``{"scatter": DataFrame, "diagnostics": dict}``: the pooled_scatter
-    product's candidate scatter table and the summary's diagnostics. Each product must
+    product's candidate scatter table, with a Boolean ``is_synonymous`` column joined from
+    the matching state's leaves table (see ``with_synonymous_flag``), and the summary's
+    diagnostics. Each product must
     match the variant's current peak checkpoint (fingerprint and table hashes) and the
     summary must descend from that pooled_scatter; a missing or stale one raises
     ``MissingProductError`` naming the stage that builds it.
@@ -414,9 +456,16 @@ def load_peak_panels(
         )
         if diagnostics.get("variant") != variant:
             raise ValueError(f"peak_panel_summary under {variant} describes {diagnostics.get('variant')!r}.")
+        leaves = processed.load("leaves", STATE_OF_VARIANT[variant], base)
+        scatter = with_synonymous_flag(
+            pl.read_parquet(pooled.artifacts[f"{SCATTER_TABLE}.parquet"]),
+            pl.read_parquet(leaves.artifacts["leaves.parquet"]),
+            variant=variant,
+        )
         panels[variant] = {
-            "scatter": pl.read_parquet(pooled.artifacts[f"{SCATTER_TABLE}.parquet"]),
+            "scatter": scatter,
             "diagnostics": diagnostics,
         }
         ids[variant] = summary.manifest.scientific_id_sha256
+        ids[f"{variant}/leaves"] = leaves.manifest.scientific_id_sha256
     return panels, ids

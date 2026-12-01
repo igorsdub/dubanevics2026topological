@@ -2,7 +2,7 @@
 
 Columns are built, not relabelled. Full is the whole sequence graph. Papkou is
 the Papkou-threshold landscape. Topographer is the median-reflected
-point-estimate graph (``threshold=reflected_fdr=none``). Topographer + FDR is built by
+point-estimate graph (``threshold=reflected_fdr=none``). Topographer-FDR is built by
 loading ``threshold=reflected_fdr=by_q=0.05`` and running ``prepare_selected_landscape``
 on that declaration. Counts and degrees are computed from those networks.
 Manuscript Table 1 exports nodes, edges, percent functional and the two degree rows.
@@ -13,7 +13,6 @@ from __future__ import annotations
 import csv
 import html
 import io
-import json
 import shutil
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +20,8 @@ from pathlib import Path
 from statistics import mean, median
 from typing import Any
 
-from ..figures.labels import FULL, PAPKOU, TOPOGRAPHER, TOPOGRAPHER_FDR
+from ..labels import FULL, PAPKOU, TOPOGRAPHER, TOPOGRAPHER_FDR
+from .sidecar import write_sidecar
 
 TABLE_ID = "graph_descriptive_statistics"
 POINT_VARIANT = "threshold=reflected_fdr=none"
@@ -264,7 +264,7 @@ def _markdown(table: Mapping[str, Mapping[str, object]]) -> str:
 
 
 def _readme() -> str:
-    return """# Graph descriptive statistics
+    return f"""# Graph descriptive statistics
 
 Manuscript Table 1. Four graphs, one column each. Every cell is computed from
 that column's network. An en dash means the quantity is undefined for that graph.
@@ -273,16 +273,16 @@ they are not rows of this table.
 
 | Column | Graph |
 | --- | --- |
-| Full | Every sequence in the dataset. No functional threshold is applied. |
-| Papkou | Papkou threshold, then the largest connected component of the edges that touch a vertex at or above that threshold. A vertex is functional when its raw fitness is at least the threshold. |
-| Topographer | The Topographer point-estimate graph (median-reflected threshold) (`threshold=reflected_fdr=none`): threshold `T = m + (m − g)` from the Full-graph raw fitness, vertices with raw fitness at least `T` are functional, same edge and largest-component rule. No FDR classes. |
-| Topographer + FDR | Built (Benjamini–Yekutieli, nominal q = 0.05) by loading variant `threshold=reflected_fdr=by_q=0.05` and selecting with `prepare_selected_landscape`. `% functional` follows that variant's saved `functional` class, not a relabeling of the Topographer column. |
+| {FULL} | Every sequence in the dataset. No functional threshold is applied. |
+| {PAPKOU} | Papkou threshold, then the largest connected component of the edges that touch a vertex at or above that threshold. A vertex is functional when its raw fitness is at least the threshold. |
+| {TOPOGRAPHER} | The {TOPOGRAPHER} point-estimate graph (median-reflected threshold) (`threshold=reflected_fdr=none`): threshold `T = m + (m − g)` from the Full-graph raw fitness, vertices with raw fitness at least `T` are functional, same edge and largest-component rule. No FDR classes. |
+| {TOPOGRAPHER_FDR} | Built (Benjamini–Yekutieli, nominal q = 0.05) by loading variant `threshold=reflected_fdr=by_q=0.05` and selecting with `prepare_selected_landscape`. `% functional` follows that variant's saved `functional` class, not a relabeling of the {TOPOGRAPHER} column. |
 
 ## Rows
 
 - **nodes**: vertices in the graph.
 - **edges**: undirected edges in the graph.
-- **% functional**: `100 * functional count / number of nodes`. Undefined for Full. For Papkou and Topographer, functional is raw fitness at or above the threshold. For Topographer + FDR it is the saved `functional` class. Uncertain BY vertices are not functional.
+- **% functional**: `100 * functional count / number of nodes`. Undefined for {FULL}. For {PAPKOU} and {TOPOGRAPHER}, functional is raw fitness at or above the threshold. For {TOPOGRAPHER_FDR} it is the saved `functional` class. Uncertain BY vertices are not functional.
 - **mean degree (undirected)**: `2 * number of edges / number of nodes`.
 - **mean in/out degree (directed uphill)**: each undirected edge is oriented once, from the endpoint of lower raw fitness to the endpoint of higher raw fitness (equal fitness points from the lexicographically smaller DNA identity to the larger). Mean in-degree equals mean out-degree because every edge contributes one to each sum, so the row is `number of edges / number of nodes`.
 """
@@ -355,12 +355,8 @@ def export_table(
         font_size=font_size,
         dpi=dpi,
     )
-    sidecar_path.write_text(
-        json.dumps(
-            {"schema": SIDECAR_SCHEMA, "table_id": TABLE_ID, **provenance}, indent=2
-        )
-        + "\n",
-        encoding="utf-8",
+    write_sidecar(
+        sidecar_path, {"schema": SIDECAR_SCHEMA, "table_id": TABLE_ID, **provenance}
     )
     return [
         csv_path,

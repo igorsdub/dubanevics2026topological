@@ -1,0 +1,19 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Tests
+        run: PYTHONPATH=src:. uv run pytest -q -p no:cacheprovider
+      # The toy pipeline reads only tests/data/toy; it needs no R, network or data/.
+      - name: Toy smoke test
+        run: DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/toy PYTHONPATH=src uv run python scripts/toy_pipeline.py

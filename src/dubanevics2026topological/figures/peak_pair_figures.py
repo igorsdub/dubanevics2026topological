@@ -23,6 +23,17 @@ via-saddle distance, with the dashed diagonal ``y = x``. It is descriptive: the
 fraction of pairs on the diagonal and the mean and median excess (via saddle minus
 direct), with no correlation or p-value, because via saddle is at least direct
 by construction.
+
+``peak_pair_distances_combined`` is three rows of three panels: the three heat maps of
+``peak_pair_matrices``, the panels of ``peak_pair_direct_via_saddle_scatter``, and a
+histogram of via saddle minus direct under each of those. The rows are built from the
+helpers the opt-in figures share (``_matrix_panels``, ``_direct_via_row``), so the combined
+figure and those two draw the same layers.
+
+In the direct-against-via-saddle panels a Hamming cell is a grey square whose area is
+linear in the number of pairs in the cell (one scale for both Hamming panels, a size
+legend of 1, 10 and 100 pairs), and a fitness pair is a filled mid-grey circle without outline,
+40 % opaque.
 """
 
 from __future__ import annotations
@@ -41,16 +52,17 @@ from dubanevics2026topological.analysis.peak_rank import translate
 from ._title_flag import figure_heading
 from .palette import (
     AGREEMENT_BIN_DARK,
-    AGREEMENT_BIN_LIGHT,
-    COUNT_RAMP_DARK,
+    BAND_GREY,
+    DARK_GREY,
     DIAGONAL_GREY,
     LIGHT_GREY,
-    PEAK_GREY,
+    MID_GREY,
 )
 
 MATRICES_ID = "peak_pair_matrices"
 SCATTER_ID = "peak_pair_hamming_fitness_scatter"
 DIRECT_VIA_ID = "peak_pair_direct_via_saddle_scatter"
+COMBINED_ID = "peak_pair_distances_combined"
 LABEL_MODES = ("amino_acid", "dna", "both")
 # The three comparisons of the Mantel table, in panel order.
 COMPARISONS = ("direct", "via_saddle", "via_minus_direct")
@@ -187,11 +199,20 @@ def _with_difference(pairs: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _axis_extent(appearance: Mapping[str, Any]) -> dict[str, Any]:
+    """``{"minExtent": n}`` for a left axis when ``axis_min_extent`` is configured, else ``{}``."""
+    value = appearance.get("axis_min_extent")
+    return {} if value is None else {"minExtent": int(value)}
+
+
 def _axes(order_labels: list[str], appearance: Mapping[str, Any]) -> tuple[Any, Any]:
     """Index axes whose tick text is the peak label (labels may repeat)."""
     table = json.dumps({str(i): text for i, text in enumerate(order_labels)})
     size = int(appearance.get("tick_label_font_size", 9))
     sort = list(range(len(order_labels)))
+    # The combined figure pins every row's left axis to one minimum extent so that the
+    # plot areas of the three rows start at the same x; the opt-in figure leaves it unset.
+    extent = _axis_extent(appearance)
     x = alt.X(
         "column:O",
         sort=sort,
@@ -208,12 +229,15 @@ def _axes(order_labels: list[str], appearance: Mapping[str, Any]) -> tuple[Any, 
     y = alt.Y(
         "row:O",
         sort=sort,
-        title=None,
+        # Vega places an axis title beyond ``minExtent``: a blank title (a no-break space)
+        # gives the heat map's left axis the same room as the scatter's titled one.
+        title="\u00a0" if extent else None,
         axis=alt.Axis(
             labelExpr=f"{table}[datum.value]",
             labelFontSize=size,
             labelLimit=400,
             ticks=True,
+            **extent,
         ),
     )
     return x, y
@@ -271,17 +295,22 @@ def _legend(
     return alt.Legend(**options)
 
 
-def build_peak_pair_matrices_figure(
-    payload: Mapping[str, Any], settings: Mapping[str, Any]
-) -> Any:
-    """Three heatmaps: Hamming, fitness and the via-saddle-minus-direct difference."""
-    appearance = _appearance(settings, MATRICES_ID)
-    pairs = _with_difference(payload["pairs"])
+def matrix_size(pairs: pl.DataFrame, appearance: Mapping[str, Any]) -> int:
+    """Plot width and height in pixels of one heat map: ``cell_size`` times the peaks."""
+    return len(peak_order(pairs)) * int(appearance.get("cell_size", 14))
+
+
+def _matrix_panels(pairs: pl.DataFrame, appearance: Mapping[str, Any]) -> list[Any]:
+    """The three heat maps (Hamming, fitness, difference), as the matrices figure draws them.
+
+    Colour scales are independent per panel: the caller concatenates the panels and
+    resolves them so.
+    """
+    pairs = _with_difference(pairs)
     labels = peak_labels(
         peak_order(pairs), str(appearance.get("label_mode", "amino_acid"))
     )
-    cell = int(appearance.get("cell_size", 14))
-    size = len(labels) * cell
+    size = matrix_size(pairs, appearance)
     neutral = str(appearance.get("diagonal_color", LIGHT_GREY))
     x, y = _axes(labels, appearance)
     direction = "horizontal"
@@ -385,6 +414,15 @@ def build_peak_pair_matrices_figure(
         "Difference",
         "Lower: Hamming. Upper: fitness. Via saddle minus direct.",
     )
+    return [hamming, fitness, difference]
+
+
+def build_peak_pair_matrices_figure(
+    payload: Mapping[str, Any], settings: Mapping[str, Any]
+) -> Any:
+    """Three heatmaps: Hamming, fitness and the via-saddle-minus-direct difference."""
+    appearance = _appearance(settings, MATRICES_ID)
+    hamming, fitness, difference = _matrix_panels(payload["pairs"], appearance)
     chart = alt.hconcat(
         hamming, fitness, difference, spacing=int(appearance.get("panel_gap", 40))
     ).resolve_scale(color="independent")
@@ -470,11 +508,10 @@ def padded_range(low: float, high: float, fraction: float = 0.05) -> list[float]
     return [low - pad, high + pad]
 
 
-def build_peak_pair_hamming_fitness_scatter_figure(
-    payload: Mapping[str, Any], settings: Mapping[str, Any]
-) -> Any:
-    """Two rows (nucleotide, amino acid) of three panels (direct, via saddle, difference)."""
-    appearance = _appearance(settings, SCATTER_ID)
+def _hamming_fitness_rows(
+    payload: Mapping[str, Any], appearance: Mapping[str, Any]
+) -> list[Any]:
+    """The two rows (nucleotide, amino acid) of three panels, each a horizontal concat."""
     pairs = payload["pairs"]
     _check_columns(pairs, _PAIR_COLUMNS, "peak-pair")
     statistics = mantel_lookup(payload["mantel"])
@@ -536,6 +573,15 @@ def build_peak_pair_hamming_fitness_scatter_figure(
             )
             panels.append(encoded.properties(width=width, height=height, title=title))
         rows.append(alt.hconcat(*panels, spacing=int(appearance.get("panel_gap", 40))))
+    return rows
+
+
+def build_peak_pair_hamming_fitness_scatter_figure(
+    payload: Mapping[str, Any], settings: Mapping[str, Any]
+) -> Any:
+    """Two rows (nucleotide, amino acid) of three panels (direct, via saddle, difference)."""
+    appearance = _appearance(settings, SCATTER_ID)
+    rows = _hamming_fitness_rows(payload, appearance)
     chart = alt.vconcat(*rows, spacing=int(appearance.get("row_gap", 40)))
     heading = _heading(appearance, "Hamming distance against fitness distance")
     if heading is not None:
@@ -613,35 +659,46 @@ def fitness_ticks(high: float) -> list[float]:
     return [round(float(i * step), 10) for i in range(count + 1)]
 
 
-def build_peak_pair_direct_via_saddle_figure(
-    payload: Mapping[str, Any], settings: Mapping[str, Any]
-) -> Any:
-    """Three square panels of direct against via-saddle distance, one row."""
-    appearance = _appearance(settings, DIRECT_VIA_ID)
+def legend_counts(most: int) -> list[int]:
+    """Reference pair counts for the size legend: 1, 10 and 100, none above ``most``."""
+    return [value for value in (1, 10, 100) if value <= most] or [1]
+
+
+def _direct_via_row(payload: Mapping[str, Any], appearance: Mapping[str, Any]) -> Any:
+    """The row of three square panels (nucleotide, amino acid, fitness) as a horizontal concat.
+
+    Hamming panels draw one grey square per occupied (direct, via-saddle) cell, its area
+    linear in the cell's pair count (one scale for both panels, ``square_size_range``
+    pixels squared from zero pairs to the largest cell); a compact size legend names a few
+    reference counts. The fitness panel draws one filled mid-grey circle per pair.
+    """
     pairs = payload["pairs"]
     _check_columns(pairs, _PAIR_COLUMNS, "peak-pair")
     side = int(appearance.get("panel_size", 300))
-    colour = str(appearance.get("point_color", AGREEMENT_BIN_DARK))
+    colour = str(appearance.get("fitness_color", MID_GREY))
     diagonal_colour = str(appearance.get("diagonal_color", DIAGONAL_GREY))
     dash = [int(v) for v in appearance.get("dash", [6, 4])]
-    marker_size = float(appearance.get("marker_size", 90))
-    grey_low = str(appearance.get("count_grey_low", AGREEMENT_BIN_LIGHT))
-    grey_high = str(appearance.get("count_grey_high", COUNT_RAMP_DARK))
+    square_colour = str(appearance.get("square_color", DARK_GREY))
+    square_opacity = float(appearance.get("square_opacity", 1.0))
+    size_range = [float(v) for v in appearance.get("square_size_range", [0, 1000])]
     point_size = float(appearance.get("point_size", 40))
-    fitness_opacity = float(appearance.get("fitness_opacity", 0.5))
+    fitness_opacity = float(appearance.get("fitness_opacity", 0.4))
+    extent = _axis_extent(appearance)
     cells = {a: direct_via_cells(pairs, a) for a in _DIRECT_VIA_COLUMNS}
     most = max(int(frame["pairs"].max()) for frame in cells.values())
-    stroke = str(appearance.get("circle_stroke", PEAK_GREY))
-    stroke_width = float(appearance.get("circle_stroke_width", 0.5))
-    # Legend ticks are exactly 1, 10 and 100, as far as the largest cell count reaches.
-    legend_values = [v for v in (1, 10, 100) if v <= most]
-    count_scale = alt.Scale(
-        type="log", domain=[1, max(most, 2)], range=[grey_low, grey_high], clamp=True
-    )
+    # Area is linear in the count, from 0 pairs to the largest cell of either panel.
+    # Both Hamming panels get this same scale (the opt-in figure resolves it per panel so
+    # that the one legend can stand inside the first panel's empty lower right).
+    size_scale = alt.Scale(type="linear", domain=[0, most], range=size_range, zero=True)
     panels = []
 
     def panel(
-        data: pl.DataFrame, x_title: str, y_title: str, title: Any, sized: bool
+        data: pl.DataFrame,
+        x_title: str,
+        y_title: str,
+        title: Any,
+        sized: bool,
+        legend: bool = False,
     ) -> Any:
         high = float(max(data["direct"].max(), data["via_saddle"].max()))
         low, top = padded_range(0.0, high)
@@ -649,35 +706,58 @@ def build_peak_pair_direct_via_saddle_figure(
         ticks = list(range(int(high) + 1)) if sized else fitness_ticks(high)
         axis = alt.Axis(values=ticks, grid=False)
         x = alt.X("direct:Q", title=x_title, scale=scale, axis=axis)
-        y = alt.Y("via_saddle:Q", title=y_title, scale=scale, axis=axis)
+        y = alt.Y(
+            "via_saddle:Q",
+            title=y_title,
+            scale=scale,
+            axis=alt.Axis(values=ticks, grid=False, **extent),
+        )
         line = (
             alt.Chart(pl.DataFrame({"direct": [low, top], "via_saddle": [low, top]}))
             .mark_line(color=diagonal_colour, strokeDash=dash, strokeWidth=1.2)
             .encode(x=x, y=y)
         )
         if sized:
-            mark = alt.Chart(data).mark_circle(
-                size=marker_size, opacity=1, stroke=stroke, strokeWidth=stroke_width
+            marks = (
+                alt.Chart(data)
+                .mark_square(color=square_colour, opacity=square_opacity)
+                .encode(
+                    x=x,
+                    y=y,
+                    size=alt.Size(
+                        "pairs:Q",
+                        title="Pairs in the cell",
+                        scale=size_scale,
+                        legend=alt.Legend(
+                            orient="bottom-right",
+                            values=legend_counts(most),
+                            format="d",
+                            symbolType="square",
+                            symbolFillColor=square_colour,
+                            symbolStrokeWidth=0,
+                            fillColor="white",
+                            padding=4,
+                        )
+                        if legend
+                        else None,
+                    ),
+                )
             )
         else:
-            mark = alt.Chart(data).mark_point(
-                shape="circle",
-                filled=True,
-                color=colour,
-                opacity=fitness_opacity,
-                size=point_size,
-                strokeWidth=stroke_width,
+            # Filled mid-grey circles, 40 % opaque, no outline.
+            marks = (
+                alt.Chart(data)
+                .mark_point(
+                    shape="circle",
+                    filled=True,
+                    color=colour,
+                    opacity=fitness_opacity,
+                    size=point_size,
+                    strokeWidth=0,
+                )
+                .encode(x=x, y=y)
             )
-        encoding: dict[str, Any] = {"x": x, "y": y}
-        if sized:
-            encoding["color"] = alt.Color(
-                "pairs:Q",
-                title="Pairs in the cell",
-                scale=count_scale,
-                legend=alt.Legend(orient="bottom", values=legend_values, format="d"),
-            )
-        circles = mark.encode(**encoding)
-        return alt.layer(line, circles).properties(width=side, height=side, title=title)
+        return alt.layer(line, marks).properties(width=side, height=side, title=title)
 
     for alphabet, noun in (
         ("nucleotide", "nucleotides"),
@@ -701,6 +781,7 @@ def build_peak_pair_direct_via_saddle_figure(
                 f"Via-saddle Hamming distance ({noun})",
                 title,
                 True,
+                legend=alphabet == "nucleotide",
             )
         )
     fitness = pl.DataFrame(
@@ -727,10 +808,167 @@ def build_peak_pair_direct_via_saddle_figure(
             False,
         )
     )
-    chart = alt.hconcat(
+    return alt.hconcat(
         *panels, spacing=int(appearance.get("panel_gap", 40))
-    ).resolve_scale(color="shared")
+    ).resolve_scale(size="independent")
+
+
+def build_peak_pair_direct_via_saddle_figure(
+    payload: Mapping[str, Any], settings: Mapping[str, Any]
+) -> Any:
+    """Three square panels of direct against via-saddle distance, one row."""
+    appearance = _appearance(settings, DIRECT_VIA_ID)
+    chart = _direct_via_row(payload, appearance)
     heading = _heading(appearance, "Direct against via-saddle distance")
     if heading is not None:
         chart = chart.properties(title=alt.TitleParams(**heading))
     return _finish(chart, appearance, symbol="circle")
+
+
+# -- via saddle minus direct histograms ---------------------------------------
+
+
+def difference_histograms(pairs: pl.DataFrame, bins: int) -> dict[str, pl.DataFrame]:
+    """The histogram of (via saddle minus direct) over all pairs, per quantity.
+
+    Keys ``nucleotide``, ``amino_acid`` and ``fitness``; each frame has the bar edges
+    ``left`` and ``right`` and the number of ``pairs``. Hamming bars are one per integer
+    value present (``left``/``right`` are the value -/+ 0.5; ``difference`` holds the
+    value); fitness bars are ``bins`` equal-width bins from 0 (or the data minimum, if
+    below 0) to the data maximum.
+    """
+    _check_columns(pairs, _PAIR_COLUMNS, "peak-pair")
+    frames: dict[str, pl.DataFrame] = {}
+    for alphabet, (direct, via) in _DIRECT_VIA_COLUMNS.items():
+        counts = (
+            (pairs[via] - pairs[direct])
+            .alias("difference")
+            .to_frame()
+            .group_by("difference")
+            .agg(pl.len().alias("pairs"))
+            .sort("difference")
+            .with_columns(
+                (pl.col("difference") - 0.5).alias("left"),
+                (pl.col("difference") + 0.5).alias("right"),
+            )
+        )
+        frames[alphabet] = counts
+    excess = (
+        pairs["via_saddle_fitness_distance"] - pairs["direct_fitness_difference"]
+    ).to_numpy()
+    low = min(0.0, float(excess.min())) if excess.size else 0.0
+    high = float(excess.max()) if excess.size else 1.0
+    if high <= low:
+        high = low + 1.0
+    counts, edges = np.histogram(excess, bins=int(bins), range=(low, high))
+    frames["fitness"] = pl.DataFrame(
+        {"left": edges[:-1], "right": edges[1:], "pairs": counts.astype(np.int64)}
+    )
+    return frames
+
+
+def _histogram_row(payload: Mapping[str, Any], appearance: Mapping[str, Any]) -> Any:
+    """One histogram under each direct-against-via-saddle panel, as a horizontal concat.
+
+    The bars count pairs by (via saddle minus direct) for that quantity: integer bars for
+    the two Hamming distances, ``histogram_bins`` bins for fitness; x starts at 0, y is
+    the number of pairs, bars are one neutral grey.
+    """
+    frames = difference_histograms(
+        payload["pairs"], int(appearance.get("histogram_bins", 20))
+    )
+    side = int(appearance.get("panel_size", 300))
+    height = int(appearance.get("histogram_height", 160))
+    colour = str(appearance.get("histogram_color", BAND_GREY))
+    inset = float(appearance.get("histogram_bar_inset", 0.04))
+    extent = _axis_extent(appearance)
+    titles = {
+        "nucleotide": "Via saddle minus direct Hamming distance (nucleotides)",
+        "amino_acid": "Via saddle minus direct Hamming distance (amino acids)",
+        "fitness": "Via-saddle minus direct fitness distance",
+    }
+    panels = []
+    for key, frame in frames.items():
+        whole = key != "fitness"
+        right = float(frame["right"].max())
+        if whole:
+            # Bars centred on their integer, a thin gap between neighbours; the axis starts
+            # at the first possible bar's left edge and ticks the integers from 0.
+            domain = [-0.5, right]
+            ticks = list(range(int(round(right - 0.5)) + 1))
+            bars = frame.with_columns(
+                (pl.col("left") + inset).alias("left"),
+                (pl.col("right") - inset).alias("right"),
+            )
+        else:
+            domain = [0.0, right]
+            ticks = fitness_ticks(right)
+            bars = frame
+        bars = bars.with_columns(pl.lit(0).alias("base"))
+        chart = (
+            alt.Chart(bars)
+            .mark_bar(color=colour)
+            .encode(
+                x=alt.X(
+                    "left:Q",
+                    title=titles[key],
+                    scale=alt.Scale(domain=domain, nice=False),
+                    axis=alt.Axis(values=ticks, grid=False),
+                ),
+                x2="right:Q",
+                y=alt.Y(
+                    "pairs:Q",
+                    title="Pairs",
+                    scale=alt.Scale(zero=True),
+                    axis=alt.Axis(tickMinStep=1, grid=False, **extent),
+                ),
+                y2="base:Q",
+            )
+        )
+        panels.append(chart.properties(width=side, height=height))
+    return alt.hconcat(*panels, spacing=int(appearance.get("panel_gap", 40)))
+
+
+# -- combined ----------------------------------------------------------------
+
+
+def build_peak_pair_distances_combined_figure(
+    payload: Mapping[str, Any], settings: Mapping[str, Any]
+) -> Any:
+    """Three rows of three panels: the heat maps, direct against via saddle, and histograms.
+
+    Row 1 is the three heat maps of ``peak_pair_matrices`` (``_matrix_panels``); row 2 the
+    direct-against-via-saddle panels of ``peak_pair_direct_via_saddle_scatter``
+    (``_direct_via_row``); row 3 one histogram of via saddle minus direct under each
+    row-2 panel. The rows line up as columns: the row-2 and row-3 plots are as wide as a
+    heat map (``cell_size`` times the number of peaks) and every row's left axis has the
+    same minimum extent (``axis_min_extent``).
+
+    The figure's own table (``[figures.peak_pair_distances_combined]``) holds the shared
+    keys (heading, gaps, fonts, ``axis_min_extent``); its ``matrices`` and
+    ``direct_via_saddle`` sub-tables hold what each part of the stack reads, under the
+    keys the opt-in figures use (the histograms read ``direct_via_saddle`` too).
+    """
+    appearance = _appearance(settings, COMBINED_ID)
+    pairs = payload["pairs"]
+    matrices = {**appearance, **appearance.get("matrices", {})}
+    width = matrix_size(pairs, matrices)
+    direct_via = {
+        **appearance,
+        **appearance.get("direct_via_saddle", {}),
+        "panel_size": width,
+    }
+    gap = int(appearance.get("panel_gap", 40))
+    heat_maps = alt.hconcat(
+        *_matrix_panels(pairs, matrices), spacing=gap
+    ).resolve_scale(color="independent")
+    rows = [
+        heat_maps,
+        _direct_via_row(payload, direct_via),
+        _histogram_row(payload, direct_via),
+    ]
+    chart = alt.vconcat(*rows, spacing=int(appearance.get("row_gap", 40)))
+    heading = _heading(appearance, "Peak-pair distances")
+    if heading is not None:
+        chart = chart.properties(title=alt.TitleParams(**heading))
+    return _finish(chart, appearance, symbol="square")

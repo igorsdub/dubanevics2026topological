@@ -47,8 +47,8 @@ Every renderer lives in its own module under `figures/`, mapped in `registry._RE
 - `codon_entropy.py`: `papkou2023_codon_entropy`
 - `tree_comparison.py`: `tree_comparison`
 - `tree_histogram.py`: `full_tree_histogram`, `published_tree_histogram`, `candidate_tree_histogram`
-- `study_tree_persistence_metrics.py`: `study_tree_persistence_metrics`
-- `study_tree_persistence_biology.py`: `study_tree_persistence_biology`
+- `published_tree_persistence_metrics.py`: `published_tree_persistence_metrics`
+- `published_tree_persistence_biology.py`: `published_tree_persistence_biology`
 - `candidate_tree_biology.py`: `papkou2023_candidate_tree_biology`
 - `full_tree_persistence.py`: `full_tree_persistence`
 - `split_tree.py`: `linked_tree_persistence`

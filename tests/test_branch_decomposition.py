@@ -4,13 +4,11 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import polars as pl
 import pytest
-import topographer
 from _branch_trees import (
     BALANCED_PERSISTENCE,
     balanced_tree,
@@ -1048,30 +1046,10 @@ def test_timestamps_of_the_upstream_checkpoint_do_not_invalidate_it(stage):
     assert run(stage).reused
 
 
-def test_the_stage_declares_topographers_sources(stage):
-    declared = module._stage(
-        {"tree": "band"}, stage.bootstrap, stage.settings()
-    ).settings
-    sources = declared["topographer_sources"]
-    assert any(name.endswith("_tree_metrics.py") for name in sources)
-    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in sources.values())
-
-
-def test_an_edited_topographer_source_produces_again(stage, monkeypatch):
-    """uv.lock does not change under an editable install; the source hashes do."""
-    first = run(stage)
-    real, seen = module.package_source_hashes, []
-
-    def edited(*packages):
-        seen.append(packages)
-        return {**real(*packages), "topographer/topology/_tree_metrics.py": "f" * 64}
-
-    monkeypatch.setattr(module, "package_source_hashes", edited)
-    again = run(stage)
-    assert not again.reused and len(stage.builds) == 2
-    assert again.provenance["fingerprint"] != first.provenance["fingerprint"]
-    assert seen[0] == (topographer,)
-    assert load(stage).reused  # the new checkpoint is the current one
+def test_the_stage_key_holds_no_topographer_or_code_digest(stage):
+    declared = module._stage({"tree": "band"}, stage.bootstrap, stage.settings())
+    assert "topographer_sources" not in declared.settings
+    assert not any(":" in str(path) for path in declared.code)
 
 
 def test_loading_without_a_checkpoint_refuses_instead_of_computing(stage):

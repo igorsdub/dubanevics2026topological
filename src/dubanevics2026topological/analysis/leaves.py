@@ -112,7 +112,7 @@ def direct_band_parent(
         data_provenance=draws.manifest.data_provenance,
         lineage={
             "source_checkpoint": str(draws.path / "checkpoint"),
-            "source_label": draws.legacy_alias or draws.label,
+            "source_label": draws.label,
             "source_schema": summary["fingerprint"]["schema"],
             "historical_checkpoint_method": method,
             "source_fingerprint": summary["fingerprint"],

@@ -44,6 +44,12 @@ from ..simplification.bootstrap_smoothed_tree import (
     load_cached_bootstrap_smoothed_tree,
 )
 from ..simplification import checkpoint_identity
+from ..simplification.bootstrap_smoothed_tree import (
+    ARTIFACTS as BOOTSTRAP_ARTIFACTS,
+)
+from ..simplification.bootstrap_smoothed_tree import (
+    SLOT_RECORD as BOOTSTRAP_SLOT_RECORD,
+)
 from ..simplification.bootstrap_smoothed_tree import cache_dir as bootstrap_slot_dir
 
 _LABEL_KEYS = frozenset(
@@ -122,36 +128,23 @@ def _comparison_inputs(context: RunContext) -> dict[str, str]:
 
 
 def _bootstrap_inputs(context: RunContext) -> dict[str, str]:
-    """Return raw-byte sha256 for the bootstrap checkpoint files we consume.
+    """Return raw-byte sha256 for the bootstrap slot files we consume.
 
-    The caller must hold the bootstrap checkpoint_lock. We hash the hills and
-    summary artifacts (under the analysis working dir or checkpoint) that feed
-    the band view construction.
+    The caller must hold the bootstrap checkpoint_lock. Only the working slot
+    (``output/analysis/bootstrap_smoothed_tree``) is hashed: the processed deposit
+    reproduces its bytes, while the published checkpoint folder carries a
+    machine-specific stage record that a restore never recreates. A missing slot
+    file raises ``FileNotFoundError``.
     """
+    slot = bootstrap_slot_dir(context)
     hashes: dict[str, str] = {}
-    # Hash actual files that the build reads: prefer the analysis working slot,
-    # fall back to the published checkpoint layout.
-    analysis_dir = context.output_root / "analysis" / "bootstrap_smoothed_tree"
-    candidates = [
-        "hills.parquet",
-        "summary.json",
-        "draw_stats.parquet",
-        "provenance.json",
-        "checkpoint/hills.parquet",
-        "checkpoint/summary.json",
-        "checkpoint/draw_stats.parquet",
-    ]
-    base_dirs = [analysis_dir, bootstrap_checkpoint_dir(context)]
-    for base in base_dirs:
-        for rel in candidates:
-            p = base / rel
-            if p.is_file():
-                key = f"{base.name}/{rel}" if base == analysis_dir else rel
-                hashes[key] = _file_sha256(p)
-    if not hashes:
-        raise FileNotFoundError(
-            "Bootstrap checkpoint artifacts missing; run `just bootstrap-smoothed-tree`."
-        )
+    for name in (*BOOTSTRAP_ARTIFACTS, BOOTSTRAP_SLOT_RECORD):
+        path = slot / name
+        if not path.is_file():
+            raise FileNotFoundError(
+                f"Bootstrap slot file {path} missing; run `just bootstrap-smoothed-tree`."
+            )
+        hashes[f"{slot.name}/{name}"] = _file_sha256(path)
     return hashes
 
 
@@ -323,7 +316,9 @@ def _codon_entropy_input_hashes(context: RunContext) -> dict[str, str]:
     """Lightweight snapshot used by the saved-figure-inputs loader verification.
 
     Returns namespaced keys (comparison/..., bootstrap/...) to match the
-    product's recorded data_provenance.
+    product's recorded data_provenance. The bootstrap slot is first made current
+    through the normal checkpoint reader, which restores it from the processed
+    deposit when ``output/`` holds none.
     """
     from ..analysis.clamped_cache import cache_dirs
 
@@ -331,6 +326,9 @@ def _codon_entropy_input_hashes(context: RunContext) -> dict[str, str]:
 
     with checkpoint_lock(COMPARISON_CACHE_DIR, "comparison"):
         with checkpoint_lock(bootstrap_checkpoint_dir(context), "bootstrap smoothed tree"):
+            load_cached_bootstrap_smoothed_tree(
+                settings=load_settings(context=context), context=context, lock=False
+            )
             comp = _comparison_inputs(context)
             boot = _bootstrap_inputs(context)
     comp = {f"comparison/{k}": v for k, v in comp.items()}

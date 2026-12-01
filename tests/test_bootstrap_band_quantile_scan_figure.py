@@ -73,7 +73,6 @@ def test_step_after_line_shading_and_marker() -> None:
     assert rule_data["surviving_peaks"] == 1
     # The marker names the registry's numbers, never the scan's own (0.95, 0.9, 1).
     assert rule_data["label"] == (
-        f"{SENTINEL['bootstrap.band_quantile']} quantile: "
         f"{SENTINEL['bootstrap.persistence_threshold.value']}, "
         f"{SENTINEL['bootstrap.candidate.after_band_rule.peak_count']} peaks"
     )
@@ -91,22 +90,76 @@ def test_top_axis_ticks_interpolate_the_scan() -> None:
     assert ticks["label"].to_list() == ["0", "0.25", "1"]
 
 
-def test_top_axis_tick_marks_are_drawn_above_the_plot_not_clipped() -> None:
-    # A clipped tick sits outside the plot area and is not drawn at all.
-    spec = _spec(top_axis_quantiles=[0.0, 0.5, 1.0], top_tick_length=6)
-    tick = _layer(spec, "tick")
-    assert tick["mark"]["clip"] is False
-    assert tick["mark"]["size"] == 6
-    assert tick["mark"]["yOffset"] == -3  # the mark spans 0 to 6 px above the edge
-    assert tick["encoding"]["y"] == {"value": 0}  # the shading's top edge
-    assert [row["tau"] for row in spec["datasets"][tick["data"]["name"]]] == (
-        pytest.approx([0.2, 0.6, 1.0])
-    )
-    assert [row["label"] for row in spec["datasets"][tick["data"]["name"]]] == [
-        "0",
-        "0.5",
-        "1",
+def _marks(spec, kind):
+    return [
+        layer
+        for layer in spec["layer"]
+        if (layer["mark"]["type"] if isinstance(layer["mark"], dict) else layer["mark"])
+        == kind
     ]
+
+
+def test_top_axis_quantiles_use_the_configured_band_quantile() -> None:
+    assert fig.top_axis_quantiles({}, 0.95) == [0.0, 0.5, 0.95, 1.0]
+    assert fig.top_axis_quantiles({}, 0.9) == [0.0, 0.5, 0.9, 1.0]
+    custom = {"top_axis_quantiles": [1.0, "band_quantile", 0.0, 0.95]}
+    assert fig.top_axis_quantiles(custom, 0.95) == [0.0, 0.95, 1.0]  # no repeat, ascending
+
+
+def test_top_axis_ticks_sit_at_twice_the_radius_of_each_band_quantile() -> None:
+    quantiles = fig.top_axis_quantiles({}, 0.95)
+    ticks = fig.top_axis_ticks(SCAN, quantiles)
+    assert ticks["q"].to_list() == [0.0, 0.5, 0.95, 1.0]
+    assert ticks["tau"].to_list() == pytest.approx([2 * 0.1, 2 * 0.3, 2 * 0.45, 2 * 0.5])
+    assert ticks["label"].to_list() == ["0", "0.5", "0.95", "1"]
+    run = fig.scan_run(
+        SCAN, None, {"band_quantile": 0.95, "n_replicates": 1000, "seed": 7}, 5
+    )
+    # The first and last ticks are the shaded interval's edges; the band quantile's tick
+    # is the dashed marker.
+    assert ticks["tau"][0] == pytest.approx(run["tau_low"])
+    assert ticks["tau"][-1] == pytest.approx(run["tau_high"])
+    assert ticks["tau"][2] == pytest.approx(run["tau_star"])
+
+
+def test_the_top_axis_is_one_rule_with_ticks_labels_and_a_title_above_the_plot() -> None:
+    spec = _spec(top_tick_length=6)
+    rules = _marks(spec, "rule")
+    assert len(rules) == 2  # the dashed marker and the axis line
+    marker, axis = rules
+    assert marker["mark"].get("strokeDash")
+    (axis_data,) = spec["datasets"][axis["data"]["name"]]
+    # One line spanning exactly the shaded interval, above the plot's top edge.
+    assert axis_data["tau"] == pytest.approx(0.2) and axis_data["tau_end"] == pytest.approx(1.0)
+    assert axis["mark"]["clip"] is False
+    assert axis["encoding"]["y"]["value"] < 0
+    tick = _layer(spec, "tick")
+    assert tick["mark"]["clip"] is False and tick["mark"]["size"] == 6
+    rows = spec["datasets"][tick["data"]["name"]]
+    assert [row["tau"] for row in rows] == pytest.approx([0.2, 0.6, 0.9, 1.0])
+    assert [row["label"] for row in rows] == ["0", "0.5", "0.95", "1"]
+    # The tick at the band quantile is on the dashed marker.
+    assert rows[2]["tau"] == pytest.approx(_data(spec, marker)["tau"])
+    texts = _marks(spec, "text")
+    labels = next(
+        layer for layer in texts if layer["encoding"].get("y", {}).get("field") == "label_y"
+    )
+    assert spec["datasets"][labels["data"]["name"]] == rows
+    title = next(
+        layer for layer in texts if layer["encoding"].get("text", {}).get("field") == "title"
+    )
+    (title_row,) = spec["datasets"][title["data"]["name"]]
+    assert title_row["title"] == "Band quantile"
+    assert "q = " not in title_row["title"]  # the glossary writes "band quantile", never a symbol
+    # The title clears the labels, which clear the ticks, all above the axis line.
+    label_levels = [row["label_y"] for row in spec["datasets"][labels["data"]["name"]]]
+    assert title["encoding"]["y"]["value"] < min(label_levels) < axis["encoding"]["y"]["value"]
+
+
+def test_neighbouring_top_axis_labels_that_would_overlap_go_to_a_higher_row() -> None:
+    rows = fig.top_axis_label_rows([0.0, 10.0, 200.0], ["0", "0.95", "1"], 15)
+    assert rows == [0, 1, 0]
+    assert fig.top_axis_label_rows([0.0, 100.0, 200.0], ["0", "0.5", "1"], 15) == [0, 0, 0]
 
 
 def test_top_axis_ticks_range_and_grid_errors() -> None:
@@ -204,15 +257,16 @@ def test_band_quantile_must_lie_on_the_grid(tmp_path, monkeypatch) -> None:
 
 
 def test_single_run_figure_layer_order() -> None:
-    # The figure layers, in order: (shade, line, rule, note, ticks, tick labels,
-    # axis title). No point mark stands where the dashed rule meets the curve.
+    # The figure layers, in order: (shade, line, rule, note, draw count, axis line,
+    # ticks, tick labels, axis title). No point mark stands where the dashed rule meets the curve.
     spec = _spec()
     kinds = [
         layer["mark"]["type"] if isinstance(layer["mark"], dict) else layer["mark"]
         for layer in spec["layer"]
     ]
     assert kinds[:4] == ["rect", "line", "rule", "text"]
-    assert kinds[4] == "tick"
+    # then the draw-count note, then the band-quantile axis: line, ticks, labels, title
+    assert kinds[4:] == ["text", "rule", "tick", "text", "text"]
     assert "point" not in kinds
 
 
@@ -230,7 +284,8 @@ def test_configured_top_axis_ticks_are_the_four_quantiles() -> None:
 
     with (ROOT / "config/figures.toml").open("rb") as stream:
         table = tomllib.load(stream)["figures"][fig.FIGURE_ID]
-    assert table["top_axis_quantiles"] == [0.0, 0.05, 0.95, 0.99]
+    assert table["top_axis_quantiles"] == [0.0, 0.5, "band_quantile", 1.0]
+    assert table["draws_note_template"] == "{draws} bootstrap draws"
     assert "panel_width" not in table and "panel_height" not in table
     assert table["line_color"] == "#111111"  # black, not blue (ADR 0010)
     # The gap above the top axis is only the offset below the subtitle.
@@ -266,34 +321,41 @@ def test_panel_and_font_sizes_are_those_of_the_linked_tree_figure() -> None:
     assert (
         spec["config"]["title"]["subtitleFontSize"] == rendering["subtitle_font_size"]
     )
-    # Every text mark (the marker note, the top tick labels and the top axis title)
-    # is set at the axis font size.
+    # Every text mark but the draw-count note (the marker note, the top tick labels and
+    # the top axis title) is set at the axis font size.
     text_sizes = {
         layer["mark"]["fontSize"]
         for layer in spec["layer"]
-        if isinstance(layer["mark"], dict) and layer["mark"]["type"] == "text"
+        if isinstance(layer["mark"], dict)
+        and layer["mark"]["type"] == "text"
+        and layer["encoding"].get("text", {}).get("field") != "note"
     }
     assert text_sizes == {rendering["font_size"]}
 
 
 def test_top_tick_label_rows_and_axis_title_clear_each_other_at_any_font_size() -> None:
-    def lifts(font_size):
+    def levels(font_size):
         spec = _spec(font_size=font_size)
-        texts = [
-            layer["mark"]["dy"]
-            for layer in spec["layer"]
-            if isinstance(layer["mark"], dict)
-            and layer["mark"]["type"] == "text"
-            and "dy" in layer["mark"]
-            and layer["encoding"]["x"].get("field") == "tau"
-            and layer["encoding"]["y"].get("value") == 0
-        ]
-        return texts
+        labels = next(
+            layer
+            for layer in _marks(spec, "text")
+            if layer["encoding"].get("y", {}).get("field") == "label_y"
+        )
+        title = next(
+            layer
+            for layer in _marks(spec, "text")
+            if layer["encoding"].get("text", {}).get("field") == "title"
+        )
+        rows = sorted({r["label_y"] for r in spec["datasets"][labels["data"]["name"]]})
+        return rows, title["encoding"]["y"]["value"]
 
     for font_size in (10, 15, 22):
-        lower, upper, title = sorted(lifts(font_size), reverse=True)
-        assert lower - upper >= font_size  # the upper row clears the lower row
-        assert upper - title >= font_size  # the axis title clears the upper row
+        rows, title = levels(font_size)
+        # y is negative above the plot: the rows are at least a text height apart and the
+        # axis title clears the highest one.
+        assert all(lower - upper >= font_size for lower, upper in zip(rows[1:], rows[:-1], strict=False))
+        assert rows[0] - title >= font_size
+        assert rows[-1] < 0
 
 
 def test_subtitle_wraps_each_phrase_to_the_configured_width() -> None:
@@ -333,3 +395,43 @@ def test_the_registry_text_is_compared_exactly_not_by_its_rounded_display() -> N
     payload = {**_payload(), "manuscript_quantities": label_quantities(nearly)}
     with pytest.raises(ValueError, match="differs"):
         fig.build_bootstrap_band_quantile_scan_figure(payload, _settings())
+
+
+# -- the draw-count note -------------------------------------------------------------
+
+
+def _note(spec):
+    return [
+        spec["datasets"][layer["data"]["name"]][0]["note"]
+        for layer in _marks(spec, "text")
+        if layer["encoding"].get("text", {}).get("field") == "note"
+    ]
+
+
+def _payload_without_draws():
+    payload = _payload()
+    payload["bootstrap_smoothed"].summary["settings"].pop("n_replicates")
+    return payload
+
+
+def test_the_single_figure_prints_the_draw_count_in_its_top_right_corner() -> None:
+    spec = _spec()
+    assert _note(spec) == [f"{SENTINEL['bootstrap.draws']} bootstrap draws"]
+    layer = next(
+        layer
+        for layer in _marks(spec, "text")
+        if layer["encoding"].get("text", {}).get("field") == "note"
+    )
+    assert layer["mark"]["align"] == "right" and layer["mark"]["baseline"] == "top"
+    assert layer["encoding"]["x"] == {"value": 420} and layer["encoding"]["y"] == {"value": 0}
+
+
+def test_the_draw_count_template_is_a_setting() -> None:
+    assert _note(_spec(draws_note_template="n = {draws}")) == [f"n = {SENTINEL['bootstrap.draws']}"]
+
+
+def test_a_scan_without_a_recorded_draw_count_has_no_note_and_does_not_fail() -> None:
+    chart = fig.build_bootstrap_band_quantile_scan_figure(
+        _payload_without_draws(), _settings()
+    )
+    assert _note(chart.to_dict()) == []

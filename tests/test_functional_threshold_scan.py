@@ -1026,11 +1026,11 @@ def test_n_jobs_is_in_no_recorded_identity(
 def test_resolve_n_jobs_prefers_the_environment_then_the_table_then_eight() -> None:
     assert fts.resolve_n_jobs(SCAN, {}) == 8
     assert fts.resolve_n_jobs({**SCAN, "n_jobs": 3}, {}) == 3
-    assert fts.resolve_n_jobs({**SCAN, "n_jobs": 3}, {"FITNESSTREE_N_JOBS": "6"}) == 6
-    assert fts.resolve_n_jobs({**SCAN, "n_jobs": 3}, {"FITNESSTREE_N_JOBS": " "}) == 3
+    assert fts.resolve_n_jobs({**SCAN, "n_jobs": 3}, {"DUBANEVICS2026TOPOLOGICAL_N_JOBS": "6"}) == 6
+    assert fts.resolve_n_jobs({**SCAN, "n_jobs": 3}, {"DUBANEVICS2026TOPOLOGICAL_N_JOBS": " "}) == 3
     for bad in ("0", "-1", "x", "1.5"):
-        with pytest.raises(ValueError, match="FITNESSTREE_N_JOBS"):
-            fts.resolve_n_jobs(SCAN, {"FITNESSTREE_N_JOBS": bad})
+        with pytest.raises(ValueError, match="DUBANEVICS2026TOPOLOGICAL_N_JOBS"):
+            fts.resolve_n_jobs(SCAN, {"DUBANEVICS2026TOPOLOGICAL_N_JOBS": bad})
 
 
 def test_parallel_resamples_equal_the_serial_ones(growth, resamples3) -> None:

@@ -79,7 +79,7 @@ def test_peak_paths_follow_the_context(tmp_path: Path) -> None:
 def test_contextless_peak_paths_resolve_the_environment_at_call_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("FITNESSTREE_OUTPUT_ROOT", str(tmp_path / "late"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", str(tmp_path / "late"))
     assert peak_uncertainty.cache_paths()[0] == (
         tmp_path / "late" / "analysis" / "peak_uncertainty"
     )

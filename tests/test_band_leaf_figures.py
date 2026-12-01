@@ -164,7 +164,7 @@ def test_band_leaf_subtitles_count_the_saved_tree_leaves() -> None:
         _band_settings(),
         "vanilla",
     ).to_dict()["title"]
-    assert persistence["text"].startswith("Topographer + FDR, bootstrapped")
+    assert persistence["text"].startswith("Topographer-FDR, bootstrapped")
     assert persistence["subtitle"] == [
         "Papkou et al. (2023) · 4 leaves · bootstrap band quantile 0.95, 10,000 draws",
         "2 singleton hills · largest hill 3 sequences",

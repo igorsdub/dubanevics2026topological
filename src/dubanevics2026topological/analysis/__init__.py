@@ -18,18 +18,20 @@ import topographer
 from dubanevics2026topological.papkou2023 import Papkou2023Workflow
 from dubanevics2026topological.network_analysis import load_network_analysis
 
+from ..retired_environment import check_retired_environment
 from . import produce_or_load as _produce_or_load
 from .describe import DescribedProducts as DescribedProducts
 from .describe import describe as describe
 from .produce_or_load import PROVENANCE_NAME, Checkpoint, Stage
 
 ROOT = Path(__file__).resolve().parents[3]
+check_retired_environment()  # the output folder below is read from the environment at import
 # A variant run keeps every checkpoint, table and figure out of the default ``output/``:
-# ``FITNESSTREE_OUTPUT_ROOT`` (a path under ROOT, or absolute) replaces it for the whole
-# process, and ``FITNESSTREE_ANALYSIS_VARIANT`` names ``config/variants/<name>.toml``,
+# ``DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT`` (a path under ROOT, or absolute) replaces it for the whole
+# process, and ``DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT`` names ``config/variants/<name>.toml``,
 # merged table by table over ``config/analysis.toml``. Both unset: the default behaviour.
-ENV_OUTPUT_ROOT = "FITNESSTREE_OUTPUT_ROOT"
-ENV_ANALYSIS_VARIANT = "FITNESSTREE_ANALYSIS_VARIANT"
+ENV_OUTPUT_ROOT = "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT"
+ENV_ANALYSIS_VARIANT = "DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT"
 # Nicknames that named the four variant files before they took the parameter string.
 LEGACY_VARIANT_NAMES = {
     "point_papkou_original": "threshold=published_fdr=none",
@@ -296,11 +298,6 @@ def require_files(paths: Iterable[Path], label: str) -> None:
     missing = [str(path) for path in paths if not path.is_file()]
     if missing:
         raise FileNotFoundError(f"Required {label} are missing: " + ", ".join(missing))
-
-
-def hash_sources(paths: Iterable[Path]) -> dict[str, str]:
-    """Hash code files keyed by ``fingerprint_key`` (relative to ``ROOT`` if inside)."""
-    return {fingerprint_key(path): _sha256(path) for path in paths}
 
 
 def analysis_stage(

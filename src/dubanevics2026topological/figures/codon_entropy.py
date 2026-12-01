@@ -16,10 +16,13 @@ from dubanevics2026topological.figures._branch_count_style import (
     branch_count_color_encoding,
 )
 from dubanevics2026topological.figures._charts import (
+    STOP_CODON_LEGEND_LABEL,
+    peak_stop_count,
     annotation_legend,
     compose_tree_layers,
     count_colorbar_box,
     count_domain,
+    main_stop_legend_label,
     overlay_count_colorbar,
     plot_data_with_metrics,
     selected_view_as_tree,
@@ -31,7 +34,14 @@ from dubanevics2026topological.figures._count_labels import (
     branch_count_labels,
     tree_geometry,
 )
-from dubanevics2026topological.figures.labels import (
+from dubanevics2026topological.figures._panel_letters import (
+    panel_letter_layer,
+    panel_letters,
+    pin_y_axis_title,
+    top_aligned_dy,
+    with_panel_letter,
+)
+from dubanevics2026topological.labels import (
     ALL_BRANCHES,
     KEM_BRANCH,
     TCL_BRANCH,
@@ -523,6 +533,7 @@ def _tree_chart(
     fitness_tick_format: str,
     *,
     render_tables: dict[str, Any] | None = None,
+    stop_label: str = STOP_CODON_LEGEND_LABEL,
 ) -> alt.Chart:
     """Prepare and draw the one tree panel: the simplified Candidate tree.
 
@@ -631,7 +642,8 @@ def _tree_chart(
     )
     labels = branch_count_labels(
         plot_data,
-        colouring,
+        # The star is drawn without its "WT" text (``wild_type_layers(label=False)``).
+        {**colouring, "wild_type_label": False},
         size=(tree_width, tree_height),
         y_domain=display_domain,
         stop_points=stop_points,
@@ -664,7 +676,7 @@ def _tree_chart(
     wild_type = (
         [
             _pin_explicit_scales(layer, x_domain, display_domain)
-            for layer in wild_type_layers(tree_analysis, rendering)
+            for layer in wild_type_layers(tree_analysis, rendering, label=False)
         ]
         if has_wild_type
         else []
@@ -680,6 +692,8 @@ def _tree_chart(
                 stop_rendering,
                 wild_type=has_wild_type,
                 stop_codon=has_stops,
+                stop_label=stop_label,
+                stop_count=peak_stop_count(stop_points) if has_stops else None,
             )
         ]
         if has_wild_type or has_stops
@@ -913,12 +927,25 @@ def vertical_entropy_legend(
 
 
 SWEEP_TITLE_OFFSET = -6
+SWEEP_HEADING_FONT_SIZE = 15
+# Main render: the heading text's alphabetic baseline, pixels from the sweep's top edge
+# (negative: above); a little above where Vega-Lite's bottom-baseline sweep title ends.
+DEFAULT_SWEEP_HEADING_BASELINE = -7
+# Main render: pixels between a sweep letter's right edge and the heading it stands beside.
+DEFAULT_SWEEP_LETTER_GAP = 4
 SWEEP_ORDER = ("kem", "tcl", "core")
 SWEEP_TITLES = {"kem": KEM_BRANCH, "tcl": TCL_BRANCH, "core": ALL_BRANCHES}
 
 
 def _tied_to_branch(
-    chart: Any, title: str, color: str, *, bar: float, dx: int = 0
+    chart: Any,
+    title: str,
+    color: str,
+    *,
+    bar: float,
+    dx: int = 0,
+    letter_layer: Any | None = None,
+    inline_heading: float | None = None,
 ) -> Any:
     """Title a sweep panel in its branch's colour and rule its top edge in it.
 
@@ -926,7 +953,14 @@ def _tied_to_branch(
     sweeps (``anchor="start"``, ``baseline="bottom"``, one offset), and every panel
     gets the same rule: ``bar`` is its stroke width, zero draws none. ``dx`` moves the
     title right by the width of the panel's own y axis, which a title anchored at the
-    panel's outer left edge would otherwise include.
+    panel's outer left edge would otherwise include. ``letter_layer`` is the panel's
+    letter (``_panel_letters.panel_letter_layer``) when it has one.
+
+    ``inline_heading`` (the main render) draws the heading as a text layer instead of
+    a Vega title, left-aligned with the panel's plot area and standing on a baseline
+    that many pixels from its top edge (negative: above). A Vega title is placed above
+    everything the panel draws, a letter included, so it would ride up with a larger
+    letter; the text layer keeps the heading and the letter beside it at known pixels.
     """
     layers = [chart]
     if bar > 0:
@@ -938,8 +972,25 @@ def _tied_to_branch(
             .mark_rule(color=color, strokeWidth=bar, opacity=1.0)
             .encode(x=alt.value(0), x2=alt.value("width"), y=alt.value(0))
         )
-    return alt.layer(*layers).properties(
-        title=alt.TitleParams(
+    if inline_heading is not None:
+        layers.append(
+            alt.Chart(alt.Data(values=[{"heading": title}]))
+            .mark_text(
+                align="left",
+                baseline="alphabetic",
+                color=color,
+                fontWeight="bold",
+                fontSize=SWEEP_HEADING_FONT_SIZE,
+                dy=float(inline_heading),
+                clip=False,
+            )
+            .encode(x=alt.value(0), y=alt.value(0), text="heading:N")
+        )
+    if letter_layer is not None:
+        layers.append(letter_layer)
+    properties: dict[str, Any] = {}
+    if inline_heading is None:
+        properties["title"] = alt.TitleParams(
             title,
             anchor="start",
             baseline="bottom",
@@ -947,13 +998,13 @@ def _tied_to_branch(
             dx=dx,
             color=color,
             fontWeight="bold",
-            fontSize=15,
+            fontSize=SWEEP_HEADING_FONT_SIZE,
         )
-    )
+    return alt.layer(*layers).properties(**properties)
 
 
 def build_bootstrap_codon_entropy_figure(
-    comparison: Any, settings: dict[str, Any]
+    comparison: Any, settings: dict[str, Any], *, headings: bool = True
 ) -> alt.Chart:
     """Build the simplified Candidate tree over the three codon-entropy sweeps.
 
@@ -973,6 +1024,11 @@ def build_bootstrap_codon_entropy_figure(
     computed from that view (``registry._compose_bootstrap_codon``); the renderer
     never rebuilds a view on its behalf. Every count in the row titles is the
     registry's display text (``comparison["manuscript_quantities"]``).
+
+    ``headings=True`` is the titled twin: the two row titles, no letters.
+    ``headings=False`` is the main render: no row titles, the three sweep headings
+    (KEM branch, TCL branch, All branches) kept, and the panel letters A (tree) and B, C,
+    D (the three sweeps).
     """
     figure, rendering = _figure_settings(settings)
     metadata, populations = _population_frames(comparison)
@@ -1005,10 +1061,14 @@ def build_bootstrap_codon_entropy_figure(
         fitness_title,
         fitness_format,
         render_tables=render_tables,
+        stop_label=STOP_CODON_LEGEND_LABEL if headings else main_stop_legend_label(rendering),
     )
 
     figure_width = int(figure.get("figure_width", figure.get("tree_width", 520)))
     panel_gap = int(figure.get("panel_gap", 8))
+    if not headings:
+        # The sweep letters stand left of their headings, in the gutter between heatmaps.
+        panel_gap = int(figure.get("main_panel_gap", panel_gap))
     row_gap = int(figure.get("row_gap", 8))
     sweep_height = int(figure.get("sweep_height", figure.get("tree_height", 250)))
     y_axis_extent = int(
@@ -1028,6 +1088,11 @@ def build_bootstrap_codon_entropy_figure(
     colors = _branch_colors(figure)
     bar = float(figure.get("sweep_tie_width", 4))
     sweeps = []
+    letters = panel_letters(1 + len(SWEEP_ORDER))
+    # The letters and the pinned y-axis titles use the figure's own axis font size.
+    letter_rendering = {**rendering, "font_size": font_size}
+    if not headings:
+        tree = with_panel_letter(tree, letters[0], letter_rendering)
     for position, name in enumerate(SWEEP_ORDER):
         heat = _heatmap(
             entropy[name],
@@ -1057,6 +1122,26 @@ def build_bootstrap_codon_entropy_figure(
             if position == 0
             else None,
         )
+        if headings:
+            letter_layer = None
+            heading_baseline = None
+        else:
+            heading_baseline = float(
+                figure.get("sweep_heading_baseline", DEFAULT_SWEEP_HEADING_BASELINE)
+            )
+            letter_dy = top_aligned_dy(
+                letter_rendering, baseline=heading_baseline, font_size=SWEEP_HEADING_FONT_SIZE
+            )
+            # B, C and D alike: immediately left of their own heading, in the gutter
+            # (the first panel's gutter is its fitness-axis strip).
+            letter_layer = panel_letter_layer(
+                letters[1 + position],
+                letter_rendering,
+                dx=-float(figure.get("sweep_letter_gap", DEFAULT_SWEEP_LETTER_GAP)),
+                dy=letter_dy,
+                align="right",
+                baseline="alphabetic",
+            )
         sweeps.append(
             _tied_to_branch(
                 heat,
@@ -1064,6 +1149,8 @@ def build_bootstrap_codon_entropy_figure(
                 colors.get(name, INK_GREY),
                 bar=bar,
                 dx=y_axis_extent + font_size + 4 if position == 0 else 0,
+                letter_layer=letter_layer,
+                inline_heading=heading_baseline,
             ).properties(width=sweep_width, height=sweep_height)
         )
 
@@ -1083,39 +1170,46 @@ def build_bootstrap_codon_entropy_figure(
         title=alt.TitleParams("\u00a0", anchor="start", fontSize=15)
     )
 
-    core_title = (
-        f"{figure.get('candidate_title', TOPOGRAPHER_FDR_BOOTSTRAPPED)} · "
-        f"{quantities.display('candidate_graph.functional_count')} functional / "
-        f"{quantities.display('candidate_graph.vertex_count')} total sequences"
-    )
-    sweep_title = (
-        f"Codon entropy · {KEM_BRANCH} "
-        f"{quantities.display('ridges.band_view.kem.functional_count')} and {TCL_BRANCH} "
-        f"{quantities.display('ridges.band_view.tcl.functional_count')} "
-        "functional sequences"
-    )
-    # Row titles sit on the rows, not the panels: a title wider than its panel would
-    # widen that panel and move the axes.
-    rows = [
-        alt.hconcat(
-            tree,
-            title=alt.TitleParams(
+    if headings:
+        core_title = (
+            f"{figure.get('candidate_title', TOPOGRAPHER_FDR_BOOTSTRAPPED)} · "
+            f"{quantities.display('candidate_graph.functional_count')} functional / "
+            f"{quantities.display('candidate_graph.vertex_count')} total sequences"
+        )
+        sweep_title = (
+            f"Codon entropy · {KEM_BRANCH} "
+            f"{quantities.display('ridges.band_view.kem.functional_count')} and {TCL_BRANCH} "
+            f"{quantities.display('ridges.band_view.tcl.functional_count')} "
+            "functional sequences"
+        )
+        # Row titles sit on the rows, not the panels: a title wider than its panel would
+        # widen that panel and move the axes.
+        core_kwargs: dict[str, Any] = {
+            "title": alt.TitleParams(
                 core_title, anchor="start", fontSize=heading_font_size
-            ),
-        ),
-        alt.hconcat(
-            *sweeps,
-            legend,
-            spacing=panel_gap,
-            title=alt.TitleParams(
+            )
+        }
+        sweep_kwargs: dict[str, Any] = {
+            "title": alt.TitleParams(
                 sweep_title,
                 anchor="start",
                 fontSize=heading_font_size,
                 fontWeight="bold",
-            ),
+            )
+        }
+    else:
+        core_kwargs = {}
+        sweep_kwargs = {}
+    rows = [
+        alt.hconcat(tree, **core_kwargs),
+        alt.hconcat(
+            *sweeps,
+            legend,
+            spacing=panel_gap,
+            **sweep_kwargs,
         ).resolve_scale(y="shared", x="independent", color="shared"),
     ]
-    return (
+    chart = (
         alt.vconcat(*rows, spacing=row_gap)
         .resolve_scale(color="independent", x="independent", y="independent")
         .configure(font=rendering.get("font_family", "Arial, Liberation Sans, Helvetica, sans-serif"))
@@ -1123,3 +1217,4 @@ def build_bootstrap_codon_entropy_figure(
         .configure_axis(grid=False, labelFontSize=font_size, titleFontSize=font_size)
         .configure_legend(labelFontSize=font_size, titleFontSize=font_size)
     )
+    return chart if headings else pin_y_axis_title(chart, letter_rendering)

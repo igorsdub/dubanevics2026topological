@@ -1,6 +1,6 @@
 # Repository guidance
 
-All computation runs locally through `just`: `just all` downloads and computes everything, collects it into `data/processed/` and renders the figures; `just figures` renders only, from `data/processed/`; `just fetch-data` stays unavailable until a `data/processed/` deposit is published (none exists yet; `just all` produces `data/processed/`). Never borrow another checkout's virtual environment; each checkout uses its own `uv sync --locked`.
+All computation runs locally through `just`: `just all` downloads and computes everything, collects it into `data/processed/` and renders the figures; `just figures` renders only, from `data/processed/`; `just fetch-data` downloads the published `data/processed/` deposit (results record, concept DOI 10.5281/zenodo.24545427, version 1.0.3; the record id is `[ours] zenodo_record` in `config/data.toml`) instead, so `uv sync --locked`, `just fetch-data`, `just figures` is the figures-only route. Never borrow another checkout's virtual environment; each checkout uses its own `uv sync --locked`.
 
 This repository supports the manuscript "Topological characterization of combinatorial fitness landscapes using merge trees" through reproducible analysis code, figures, and tables. Keep manuscript prose and captions in their separate source.
 
@@ -8,7 +8,7 @@ This repository supports the manuscript "Topological characterization of combina
 
 - `just --list` shows all recipes.
 - Tests: `PYTHONPATH=src:. uv run pytest -q -p no:cacheprovider`
-- The two packages, barseqfit v0.2.0 and topographer v0.5.0, are installed from their release tags as pinned in `pyproject.toml`; do not change the pins without updating `uv.lock`.
+- The two packages, barseqfit v0.2.1 and topographer v0.5.1, are installed from their release tags as pinned in `pyproject.toml`; do not change the pins without updating `uv.lock`.
 
 ## Work sequence
 

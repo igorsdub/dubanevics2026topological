@@ -9,7 +9,9 @@
 # Keys of each entry:
 #   source   canonical file stem under output/figures/canonical/ (tables:
 #            output/tables/canonical/); omitted while the render does not exist
-#   section  "main", "supplementary" or "exploratory"
+#   section  "main", "supplementary", "exploratory", or "canonical" (rendered and
+#            tracked under canonical/, carries no number, gets no numbered or
+#            exploratory copy)
 #   number   "1", "S3", ...; omitted for exploratory and unassigned entries
 #   desc     snake_case file description (single words joined by underscores)
 #   external true for panels made outside this repository (Google Slides);
@@ -32,13 +34,19 @@ external = true
 number = "3"
 section = "main"
 desc = "papkou_tree_metrics"
-source = "study_tree_persistence_metrics"
+source = "published_tree_persistence_metrics"
 
 [[figure]]
 number = "4"
 section = "main"
+desc = "papkou_tree_combined"
+source = "tree_persistence_combined_left_histogram__thr=published_fdr=none_tree=nominal_style=annotated"
+
+# Former two-row Figure 4: stays rendered and tracked, unnumbered.
+[[figure]]
+section = "canonical"
 desc = "papkou_tree_biology"
-source = "study_tree_persistence_biology"
+source = "published_tree_persistence_biology"
 
 [[figure]]
 number = "5"
@@ -62,7 +70,7 @@ external = true
 number = "8"
 section = "main"
 desc = "topographer_fdr_tree_band_simplification"
-external = true
+source = "candidate_tree_bootstrap_biology_left_histogram"
 
 [[figure]]
 number = "9"
@@ -70,14 +78,14 @@ section = "main"
 desc = "bootstrap_codon_entropy"
 source = "bootstrap_codon_entropy"
 
-# Supplementary: exactly S1 to S14, in file order. Every other canonical render is
+# Supplementary: exactly S1 to S17, in file order. Every other canonical render is
 # written to exploratory/ under its canonical stem.
 
 [[figure]]
 section = "supplementary"
 number = "S1"
 desc = "fitness_and_se_barseqfit_agreement"
-source = "papkou2023_fitness_and_se_barseqfit_agreement"
+source = "fitness_and_se_barseqfit_agreement"
 
 [[figure]]
 section = "supplementary"
@@ -88,20 +96,20 @@ source = "functional_counts_vs_q"
 [[figure]]
 section = "supplementary"
 number = "S3"
-desc = "tree_comparison"
-source = "tree_comparison"
-
-[[figure]]
-section = "supplementary"
-number = "S4"
 desc = "branch_vertex_counts"
 source = "branch_vertex_counts_2x2"
 
 [[figure]]
 section = "supplementary"
+number = "S4"
+desc = "graph_codon_entropy_full_papkou"
+source = "graph_codon_entropy_fullpublished"
+
+[[figure]]
+section = "supplementary"
 number = "S5"
-desc = "papkou_fdr_tree_combined"
-source = "tree_persistence_combined__thr=published_fdr=by_q=0.05_tree=nominal_style=annotated"
+desc = "peaks_surviving_threshold"
+source = "bootstrap_band_quantile_scan_grid"
 
 [[figure]]
 section = "supplementary"
@@ -112,50 +120,68 @@ source = "bootstrap_global_stability"
 [[figure]]
 section = "supplementary"
 number = "S7"
-desc = "peaks_surviving_threshold"
-source = "bootstrap_band_quantile_scan_grid"
-
-[[figure]]
-section = "supplementary"
-number = "S8"
 desc = "band_quantile_scan"
 source = "bootstrap_band_quantile_scan_seeds"
 
 [[figure]]
 section = "supplementary"
+number = "S8"
+desc = "tree_comparison"
+source = "tree_comparison"
+
+[[figure]]
+section = "supplementary"
 number = "S9"
+desc = "papkou_fdr_tree_combined"
+source = "tree_persistence_combined_left_histogram__thr=published_fdr=by_q=0.05_tree=nominal_style=annotated"
+
+[[figure]]
+section = "supplementary"
+number = "S10"
 desc = "papkou_fdr_bootstrapped_combined"
 source = "bootstrap_combined__thr=published_fdr=by_q=0.05_draws=10000_seed=20261019_tree=band_bandq=0.95_style=annotated"
 
 [[figure]]
 section = "supplementary"
-number = "S10"
+number = "S11"
 desc = "papkou_leaf_swarm"
 source = "published_leaf_swarm"
 
 [[figure]]
 section = "supplementary"
-number = "S11"
+number = "S12"
 desc = "papkou_fdr_bootstrapped_leaf_swarm"
 source = "published_leaf_swarm_band"
 
 [[figure]]
 section = "supplementary"
-number = "S12"
+number = "S13"
 desc = "topographer_fdr_leaf_swarm"
 source = "candidate_leaf_swarm"
 
 [[figure]]
 section = "supplementary"
-number = "S13"
+number = "S14"
 desc = "topographer_fdr_bootstrapped_leaf_swarm"
 source = "candidate_leaf_swarm_band"
 
 [[figure]]
 section = "supplementary"
-number = "S14"
-desc = "graph_codon_entropy_full_papkou"
-source = "graph_codon_entropy_fullpublished"
+number = "S15"
+desc = "peak_pair_distances"
+source = "peak_pair_distances_combined"
+
+[[figure]]
+section = "supplementary"
+number = "S16"
+desc = "stop_codon_fitness"
+source = "stop_codon_fitness_by_position"
+
+[[figure]]
+section = "supplementary"
+number = "S17"
+desc = "stop_codon_fitness_grid"
+source = "stop_codon_fitness_grid"
 
 # Exploratory renders (kept, not in the manuscript) need no entry: the namer
 # copies every canonical render that no numbered entry claims into

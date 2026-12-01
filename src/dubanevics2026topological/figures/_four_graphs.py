@@ -11,7 +11,7 @@ the layout of the main-text figures.
 
 from __future__ import annotations
 
-from .labels import graph_label, state_label
+from ..labels import graph_label, state_label
 
 # slug -> (analysis variant, graph name, selection name)
 PANELS: dict[str, tuple[str, str, str]] = {
@@ -38,7 +38,7 @@ STATES = {
 
 
 def panel_title(slug: str) -> str:
-    """The panel's strict state label: ``Papkou``, ``Papkou + FDR``, ``Topographer``, ``Topographer + FDR``."""
+    """The panel's strict state label: ``Papkou``, ``Papkou-FDR``, ``Topographer``, ``Topographer-FDR``."""
     return state_label(STATES[slug])
 
 

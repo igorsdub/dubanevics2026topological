@@ -17,6 +17,7 @@ from dubanevics2026topological.figures.peak_uncertainty import (
     PANEL_GRID,
     PANEL_VARIANTS,
 )
+from dubanevics2026topological.figures._hexbin import HEXAGON_PATH
 
 FIGURE_ID = "peak_uncertainty"
 ROOT = Path(__file__).resolve().parents[1]
@@ -79,9 +80,14 @@ def _render(payload=None, settings=None):
     )
 
 
+def _grid(spec):
+    """The 2x2 grid (an hconcat of two columns); the legend row sits under it."""
+    return spec["vconcat"][0] if "vconcat" in spec and "hconcat" not in spec else spec
+
+
 def _cells(spec):
     """The four cells in row-major order: columns are graphs, rows are selections."""
-    columns = spec["hconcat"]
+    columns = _grid(spec)["hconcat"]
     return [column["vconcat"][row] for row in range(2) for column in columns]
 
 
@@ -95,16 +101,16 @@ def test_public_figure_route_builds_2x2_with_shared_scales_and_dashed_threshold(
     spec = chart.to_dict()
 
     # 2 columns (hconcat) x 2 rows (vconcat each)
-    assert len(spec["hconcat"]) == 2
-    col0, col1 = spec["hconcat"]
+    assert len(_grid(spec)["hconcat"]) == 2
+    col0, col1 = _grid(spec)["hconcat"]
     assert len(col0["vconcat"]) == len(col1["vconcat"]) == 2
     # Columns are the graph (Papkou | Topographer), rows the selection (no FDR above BY FDR).
     # Each panel is titled by its strict state label; columns carry no heading of their own.
     assert "title" not in col0 and "title" not in col1
-    assert [cell["title"]["text"] for cell in col0["vconcat"]] == ["Papkou", "Papkou + FDR"]
+    assert [cell["title"]["text"] for cell in col0["vconcat"]] == ["Papkou", "Papkou-FDR"]
     assert [cell["title"]["text"] for cell in col1["vconcat"]] == [
         "Topographer",
-        "Topographer + FDR",
+        "Topographer-FDR",
     ]
     left_scatter = col0["vconcat"][0]
     right_scatter = col1["vconcat"][0]
@@ -114,14 +120,16 @@ def test_public_figure_route_builds_2x2_with_shared_scales_and_dashed_threshold(
         panel["width"] == panel["height"] == 300 for panel in _panels_of(spec)
     )
 
-    # The raster cloud sits on the same scales as the vector marks.
+    # The grey hexagon density sits on the same scales as the vector marks.
     cloud = next(
         layer
         for layer in left_scatter["layer"]
-        if layer.get("mark", {}).get("type") == "image"
+        if layer.get("mark", {}).get("shape") == HEXAGON_PATH
     )
-    assert cloud["mark"]["align"] == "left"
-    assert cloud["mark"]["baseline"] == "top"
+    assert cloud["mark"]["clip"] is True
+    assert cloud["encoding"]["color"]["scale"]["type"] == "log"
+    assert cloud["encoding"]["color"]["scale"]["range"] == ["#d9d9d9", "#252525"]
+    assert cloud["encoding"]["color"]["legend"] is None
     left_x = cloud["encoding"]["x"]["scale"]["domain"]
     right_x = right_scatter["layer"][0]["encoding"]["x"]["scale"]["domain"]
     left_y = cloud["encoding"]["y"]["scale"]["domain"]
@@ -138,7 +146,7 @@ def test_public_figure_route_builds_2x2_with_shared_scales_and_dashed_threshold(
     plotted = spec["datasets"][peak_layer["data"]["name"]]
     wild_type = [row for row in plotted if row["dna_sequence"] == "wt"]
     assert [row["raw_fitness"] for row in wild_type] == [0.0]
-    # The non-peak cloud is not an inline point table.
+    # The sequence density is hexagons, not an inline point table.
     assert all(row["is_peak"] or row["dna_sequence"] == "wt" for row in plotted)
     assert any(row.get("is_peak") for row in plotted)
 
@@ -254,7 +262,7 @@ def test_titles_and_subtitles_state_threshold_fdr_setting_peaks_and_sequence_cou
         "Largest component: 400 sequences",
     ]
     assert not any("uncertain" in line for line in panels["threshold=published_fdr=none"]["title"]["subtitle"])
-    assert all("title" not in column for column in spec["hconcat"])
+    assert all("title" not in column for column in _grid(spec)["hconcat"])
     assert "Same selection" not in str(spec)
 
 
@@ -262,8 +270,8 @@ def test_a_row_with_unequal_line_counts_is_padded_so_its_plots_stay_level() -> N
     payload = _payload()
     payload["panels"]["threshold=reflected_fdr=none"]["diagnostics"]["uncertain_sequence_count"] = 5
     spec = _render(payload).to_dict()
-    left = spec["hconcat"][0]["vconcat"][0]
-    right = spec["hconcat"][1]["vconcat"][0]
+    left = _grid(spec)["hconcat"][0]["vconcat"][0]
+    right = _grid(spec)["hconcat"][1]["vconcat"][0]
     assert len(left["title"]["subtitle"]) == len(right["title"]["subtitle"])
     assert left["title"]["subtitle"][-1].strip() == ""
 
@@ -344,87 +352,79 @@ def _legend_marks(panel):
     return [
         layer
         for layer in panel["layer"]
-        if layer["encoding"].get("x", {}).get("value") is not None
-        and layer["encoding"].get("y", {}).get("value") is not None
+        if layer.get("encoding", {}).get("x", {}).get("value") is not None
+        and layer.get("encoding", {}).get("y", {}).get("value") is not None
     ]
 
 
-def test_one_legend_sits_in_the_top_right_panel() -> None:
+def _legend_row(spec):
+    """The legend chart under the grid: the second child of the top-level vconcat."""
+    assert list(spec) and "vconcat" in spec and len(spec["vconcat"]) == 2
+    return spec["vconcat"][1]
+
+
+def test_one_legend_row_sits_centred_under_the_grid_and_no_panel_holds_it() -> None:
     spec = figures.render_payload(
         figures.get_spec(FIGURE_ID), _payload(), _settings(), "vanilla"
     ).to_dict()
-    # Top row (no FDR), right column (Candidate graph).
-    left_col, right_col = spec["hconcat"]
+    left_col, right_col = _grid(spec)["hconcat"]
     right = right_col["vconcat"][0]
     assert right["title"]["text"] == "Topographer"
     # Panel titles are the strict state labels; the first subtitle line is the peak count.
     for column, titles in (
-        (left_col, ["Papkou", "Papkou + FDR"]),
-        (right_col, ["Topographer", "Topographer + FDR"]),
+        (left_col, ["Papkou", "Papkou-FDR"]),
+        (right_col, ["Topographer", "Topographer-FDR"]),
     ):
         assert [cell["title"]["text"] for cell in column["vconcat"]] == titles
         for cell in column["vconcat"]:
             assert cell["title"]["subtitle"][0].endswith(" peaks")
 
-    assert _legend_marks(left_col["vconcat"][0]) == []
-    assert _legend_marks(left_col["vconcat"][1]) == []
-    assert _legend_marks(right_col["vconcat"][1]) == []
-    marks = _legend_marks(right)
+    # The legend takes no panel width: none of the four panels carries a legend mark.
+    for column in (left_col, right_col):
+        for cell in column["vconcat"]:
+            assert _legend_marks(cell) == []
+    row = _legend_row(spec)
+    marks = _legend_marks(row)
     points = [layer for layer in marks if layer["mark"]["type"] == "point"]
     texts = [layer for layer in marks if layer["mark"]["type"] == "text"]
-    # The glyphs repeat the plotted marks: a filled black triangle, a grey circle and
-    # the repository's red wild-type star.
+    # The glyph repeats the plotted mark: the repository's red wild-type star (the peak
+    # classes are keyed inside each panel; the colour bar is drawn from text and a gradient).
     from dubanevics2026topological.figures._charts import FIVE_POINT_STAR
     from dubanevics2026topological.figures.palette import WILD_TYPE_RED
 
-    assert [layer["mark"]["filled"] for layer in points] == [True, True, True]
-    assert [layer["mark"]["shape"] for layer in points] == [
-        "triangle-up",
-        "circle",
-        FIVE_POINT_STAR,
-    ]
-    assert [layer["mark"]["color"] for layer in points] == [
-        "#111111",
-        "#bdbdbd",
-        WILD_TYPE_RED,
-    ]
-    assert [layer["mark"]["opacity"] for layer in points] == [1.0, 0.65, 1.0]
+    assert [layer["mark"]["filled"] for layer in points] == [True]
+    assert [layer["mark"]["shape"] for layer in points] == [FIVE_POINT_STAR]
+    assert [layer["mark"]["color"] for layer in points] == [WILD_TYPE_RED]
+    assert [layer["mark"]["opacity"] for layer in points] == [1.0]
     labels = [layer["data"]["values"][0]["label"] for layer in texts]
-    assert labels == ["Peak", "Not peak", "Wild type"]
-    # The legend font is the title font size.
-    assert {layer["mark"]["fontSize"] for layer in texts} == {
-        right["title"]["fontSize"]
-    }
-    # Inside the plot, upper-right corner.
-    for layer in marks:
-        x, y = layer["encoding"]["x"]["value"], layer["encoding"]["y"]["value"]
-        assert right["width"] / 2 < x < right["width"]
-        assert 0 < y < right["height"] / 2
-
-    # Three rows: peak above not peak above wild type (a smaller y is higher up),
-    # one font height and the row gap apart, and each glyph stands level with its own
-    # label; the top row clears the top edge by the padding.
+    # The bar's bold title, its tick labels (the synthetic busiest hexagon holds one
+    # sequence, so only 1), then the wild type.
+    assert labels == ["Sequences", "1", "Wild type"]
+    assert texts[0]["mark"]["fontWeight"] == "bold"
+    bar = [layer for layer in row["layer"] if layer["mark"]["type"] == "rect"]
+    assert len(bar) == 1 and bar[0]["mark"]["color"]["gradient"] == "linear"
+    # The legend font is the title font size (the tick labels use the axis font size).
     font = right["title"]["fontSize"]
-    peak_y, other_y, wild_y = (layer["encoding"]["y"]["value"] for layer in texts)
-    assert 0 < peak_y < other_y < wild_y
-    assert other_y - peak_y == font + 2
-    assert wild_y - other_y == font + 2
-    assert peak_y == 8 + font / 2  # legend_padding, then half a row
-    assert [layer["encoding"]["y"]["value"] for layer in points] == [
-        peak_y,
-        other_y,
-        wild_y,
-    ]
-    # Both glyphs stand in one column, left of one column of labels, and the
-    # block is inset from the right edge by the padding.
-    assert len({layer["encoding"]["x"]["value"] for layer in points}) == 1
-    assert len({layer["encoding"]["x"]["value"] for layer in texts}) == 1
-    assert points[0]["encoding"]["x"]["value"] < texts[0]["encoding"]["x"]["value"]
-    # The longest label ("Wild type") sets the column.
-    assert texts[0]["encoding"]["x"]["value"] == 300 - 8 - len("Wild type") * font * 0.6
+    assert {texts[0]["mark"]["fontSize"], texts[2]["mark"]["fontSize"]} == {font}
+    # One horizontal row: every mark at one y, glyph left of its own label, left to right.
+    # The title, the star and its label share one y; the bar's tick labels hang below it.
+    row_marks = [layer for layer in marks if layer is not texts[1]]
+    assert len({layer["encoding"]["y"]["value"] for layer in row_marks}) == 1
+    assert texts[1]["encoding"]["y"]["value"] > row_marks[0]["encoding"]["y"]["value"]
+    xs = [layer["encoding"]["x"]["value"] for layer in points]
+    text_xs = [layer["encoding"]["x"]["value"] for layer in texts]
+    assert xs[0] < text_xs[-1]  # the star stands left of its label
+    assert text_xs[0] < text_xs[1] < xs[0]  # the bar block comes first
+    # Centred under the grid's two plots (the row's origin is the first plot's left edge).
+    settings = _settings()["figures"]["figures"]["peak_uncertainty"]
+    grid_width = (
+        2 * settings["panel_size"]
+        + settings.get("panel_gap", 30)
+        + settings.get("legend_axis_strip", 84)
+    )
+    last_end = text_xs[-1] + len("Wild type") * font * 0.6
+    assert (text_xs[0] + last_end) / 2 == pytest.approx(grid_width / 2)
 
-    # The legend is not inside the scatter, so the two headings stay level.
-    assert right["title"]["offset"] == left_col["vconcat"][0]["title"]["offset"] == 10
     # Peaks are filled black triangles on the topmost data layer.
     peak_layer = right["layer"][2]
     assert peak_layer["mark"]["shape"] == "triangle-up"
@@ -434,21 +434,18 @@ def test_one_legend_sits_in_the_top_right_panel() -> None:
     assert right["layer"][2]["mark"]["type"] == "point"
 
 
-def test_rendered_legend_stands_in_the_top_right_plot() -> None:
+def test_rendered_legend_row_stands_below_the_grid() -> None:
     chart = figures.render_payload(
         figures.get_spec(FIGURE_ID), _payload(), _settings(), "vanilla"
     )
     svg = ElementTree.fromstring(vlc.vegalite_to_svg(chart.to_dict()))
-    # The legend is in the top-right panel (second origin).
     origins = _square_panel_origins(svg)
-    right_origin = max(origins, key=lambda origin: (origin[0], -origin[1]))
-    assert right_origin[1] == min(origin[1] for origin in origins)
     placed = _text_positions(svg)
-    for label in ("Peak", "Not peak"):
+    bottom = max(origin[1] for origin in origins) + 300
+    for label in ("Sequences", "Wild type"):
         x, y = placed[label]
-        # Inside the top-right plot square, in its upper half.
-        assert right_origin[0] < x < right_origin[0] + 300
-        assert right_origin[1] < y < right_origin[1] + 150
+        assert y > bottom  # under the whole grid, not inside a panel
+    assert placed["Sequences"][0] < placed["Wild type"][0]
 
 
 def test_legend_text_follows_the_title_size_and_peak_glyphs_are_sized_triangles() -> (
@@ -463,11 +460,16 @@ def test_legend_text_follows_the_title_size_and_peak_glyphs_are_sized_triangles(
         figures.get_spec(FIGURE_ID), _payload(), settings, "vanilla"
     ).to_dict()
     # Legend is in the top row, right panel
-    right = spec["hconcat"][1]["vconcat"][0]
+    right = _grid(spec)["hconcat"][1]["vconcat"][0]
     assert right["title"]["fontSize"] == 22
-    texts = [layer for layer in _legend_marks(right) if layer["mark"]["type"] == "text"]
-    assert [layer["mark"]["fontSize"] for layer in texts] == [22, 22, 22]
-    assert len(texts) == 3
+    texts = [
+        layer
+        for layer in _legend_marks(_legend_row(spec))
+        if layer["mark"]["type"] == "text"
+        and layer["data"]["values"][0]["label"] in ("Sequences", "Wild type")
+    ]
+    assert [layer["mark"]["fontSize"] for layer in texts] == [22, 22]
+    assert len(texts) == 2
 
 
 def test_peak_triangles_are_four_times_the_former_area_and_the_q_value_keys_are_gone() -> (
@@ -481,7 +483,7 @@ def test_peak_triangles_are_four_times_the_former_area_and_the_q_value_keys_are_
         figures.get_spec(FIGURE_ID), _payload(), _settings(), "vanilla"
     ).to_dict()
     # pick a right panel
-    right = spec["hconcat"][1]["vconcat"][0]
+    right = _grid(spec)["hconcat"][1]["vconcat"][0]
     # find the peak point layer (triangle-up, filled)
     peak_layer = next(
         (l for l in right.get("layer", []) if l.get("mark", {}).get("shape") == "triangle-up"),
@@ -658,11 +660,11 @@ def test_exported_spec_keeps_titles_and_axis_labels() -> None:
     ).to_dict()
     font = spec["config"]["font"]
     assert isinstance(font, str) and "," in font
-    assert all("title" not in column for column in spec["hconcat"])
-    top_left = spec["hconcat"][0]["vconcat"][0]
+    assert all("title" not in column for column in _grid(spec)["hconcat"])
+    top_left = _grid(spec)["hconcat"][0]["vconcat"][0]
     assert top_left["title"]["text"] == "Papkou"
     assert top_left["title"]["subtitle"]
-    bottom_left = _scatter(spec["hconcat"][0]["vconcat"][1])
+    bottom_left = _scatter(_grid(spec)["hconcat"][0]["vconcat"][1])
     axes = {
         channel: layer["encoding"][channel]["axis"]
         for layer in bottom_left["layer"]
@@ -678,7 +680,7 @@ def test_exported_spec_keeps_titles_and_axis_labels() -> None:
         assert axis.get("labels") is not False
     legend_text = [
         layer
-        for layer in _legend_marks(spec["hconcat"][1]["vconcat"][0])
+        for layer in _legend_marks(_legend_row(spec))
         if layer["mark"]["type"] == "text"
     ]
     assert [layer["encoding"]["text"]["field"] for layer in legend_text] == [
@@ -737,12 +739,12 @@ def test_the_wild_type_is_the_repository_star_on_top_of_all_panels() -> None:
         assert star["transform"] == [{"filter": 'datum.dna_sequence == "wt"'}]
         assert star["encoding"]["x"]["field"] == "standard_error"
         assert star["encoding"]["y"]["field"] == "raw_fitness"
-        # The cloud is one image on the star's scales. The triangle layer leaves
+        # The density is one hexagon layer on the star's scales. The triangle layer leaves
         # the wild type out: it is drawn once, as the star.
         images = [
             layer
             for layer in panel["layer"]
-            if layer.get("mark", {}).get("type") == "image"
+            if layer.get("mark", {}).get("shape") == HEXAGON_PATH
         ]
         assert len(images) == 1
         assert images[0]["encoding"]["x"]["scale"]["domain"] == (
@@ -757,10 +759,14 @@ def test_the_wild_type_is_the_repository_star_on_top_of_all_panels() -> None:
             if layer.get("transform")
             and layer["encoding"].get("x", {}).get("field") == "standard_error"
         ]
-        assert len(others) == 1
-        assert others[0]["mark"]["shape"] == "triangle-up"
-        assert 'datum.dna_sequence != "wt"' in others[0]["transform"][0]["filter"]
-        assert "datum.is_peak == true" in others[0]["transform"][0]["filter"]
+        # The black triangles and the stop crosses (no synonymous flag here).
+        assert len(others) == 2
+        assert [layer["mark"]["shape"] for layer in others] == [
+            "triangle-up", CROSS_SHAPE
+        ]
+        for layer in others:
+            assert 'datum.dna_sequence != "wt"' in layer["transform"][0]["filter"]
+            assert "datum.is_peak == true" in layer["transform"][0]["filter"]
 
 
 def test_a_payload_without_the_wild_type_sequence_draws_no_star() -> None:
@@ -872,7 +878,7 @@ def test_fitness_axis_has_three_ticks_and_each_panels_own_threshold_tick() -> No
             assert axis["labels"] is True
             assert axis["title"] is None
             assert repr(right_values[0]) in axis["labelExpr"]
-        assert spec["resolve"]["axis"]["y"] == "independent"
+        assert _grid(spec)["resolve"]["axis"]["y"] == "independent"
 
 
 def test_the_rendered_axes_show_three_decimal_threshold_ticks() -> None:
@@ -882,3 +888,405 @@ def test_the_rendered_axes_show_three_decimal_threshold_ticks() -> None:
         assert any(text.endswith(tick) for text in labels), tick
     # The regular ticks keep one decimal.
     assert "1.4" in labels and "0.0" in labels
+
+
+def _main_render(payload=None, settings=None):
+    from dubanevics2026topological.figures.peak_uncertainty import (
+        build_peak_uncertainty_figure,
+    )
+
+    return build_peak_uncertainty_figure(
+        payload or _payload(), settings or _settings(), headings=False
+    )
+
+
+def _texts(node) -> list:
+    """Every text-mark value and every title text or subtitle line under a spec node."""
+    found: list = []
+    if isinstance(node, dict):
+        title = node.get("title")
+        if isinstance(title, dict):
+            found.append(title.get("text"))
+            found.extend(title.get("subtitle", []))
+        data = node.get("data")
+        if node.get("mark", {}).get("type") == "text" and isinstance(data, dict):
+            found.extend(next(iter(row.values())) for row in data.get("values", []))
+        for value in node.values():
+            found.extend(_texts(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_texts(value))
+    return found
+
+
+def _with_counts(on: bool):
+    settings = _settings()
+    settings["figures"]["figures"]["peak_uncertainty"]["main_render_panel_counts"] = on
+    return settings
+
+
+def test_main_render_has_centred_column_headers_row_labels_letters_and_no_count_lines() -> None:
+    spec = _main_render().to_dict()
+    cells = _cells(spec)
+    # Column headers above the top row only; the bottom row has no title at all.
+    assert [cell.get("title", {}).get("text") for cell in cells] == [
+        "Papkou graph", "Topographer graph", None, None,
+    ]
+    # Each header is centred over its column's plot area.
+    assert [cell["title"]["anchor"] for cell in cells[:2]] == ["middle", "middle"]
+    # No count lines, no threshold line, no panel heading.
+    assert all(not cell.get("title", {}).get("subtitle") for cell in cells)
+    everything = _texts(spec)
+    for heading in ("Papkou", "Papkou-FDR", "Topographer", "Topographer-FDR"):
+        assert heading not in everything
+    assert not any("sequences" in str(t) for t in everything)
+    # Each panel's top-right key carries its peak count (no count lines).
+    counts = [
+        [t for t in _texts(cell) if str(t).startswith("peaks (")] for cell in cells
+    ]
+    assert counts == [["peaks (11)"], ["peaks (22)"], ["peaks (33)"], ["peaks (44)"]]
+    # Row labels on the left column only, derived from the diagnostics (q is not hard-coded).
+    assert [t for t in everything if "FDR" in str(t)] == ["No FDR", "FDR (BY, q = 0.05)"]
+    # Letters in reading order: A top-left, B top-right, C bottom-left, D bottom-right.
+    assert [
+        [t for t in _texts(cell) if str(t).isupper() and len(str(t)) == 1] for cell in cells
+    ] == [["A"], ["B"], ["C"], ["D"]]
+
+
+def test_main_render_letters_are_27px_and_line_up_with_the_fitness_axis_title() -> None:
+    spec = _main_render().to_dict()
+    marks = []
+    for cell in _cells(spec):
+        layers = [
+            layer for layer in cell["layer"]
+            if layer.get("mark", {}).get("type") == "text"
+            and layer["mark"].get("fontWeight") == "bold"
+            and layer.get("encoding", {}).get("text", {}).get("field") == "letter"
+        ]
+        assert len(layers) == 1
+        marks.append(layers[0]["mark"])
+    assert all(m["fontSize"] == 27 and m["align"] == "left" for m in marks)
+    # One dx for all four: the y-axis title is pinned at one x, and the letters start at its edge.
+    assert {m["dx"] for m in marks} == {-64 - 0.95 * 15}
+    assert spec["config"]["axisLeft"]["titleX"] == -64
+    # The row label stays further left than the letters.
+    row_label = next(
+        layer for layer in _cells(spec)[0]["layer"]
+        if layer.get("mark", {}).get("angle") == 270
+    )
+    assert row_label["encoding"]["x"]["value"] < marks[0]["dx"]
+
+
+def test_the_count_lines_come_back_with_the_one_config_switch() -> None:
+    cells = _cells(_main_render(settings=_with_counts(True)).to_dict())
+    assert cells[2]["title"]["subtitle"] == [
+        "33 peaks",
+        "7,777 functional sequences",
+        "99 uncertain sequences",
+        "8,888 non-functional sequences",
+        "Largest component: 12,345 sequences",
+    ]
+    assert not any(
+        "Functional threshold" in line for cell in cells for line in cell["title"]["subtitle"]
+    )
+    assert not any("uncertain" in line for line in cells[0]["title"]["subtitle"])
+
+
+def test_the_main_render_rows_close_up_without_the_count_lines() -> None:
+    def row_gap(spec):
+        return _grid(spec)["hconcat"][0]["spacing"]
+
+    shipped = tomllib.loads((ROOT / "config/figures.toml").read_text(encoding="utf-8"))
+    table = shipped["figures"][FIGURE_ID]
+    assert table["main_render_panel_counts"] is False
+    settings = _settings()
+    settings["figures"]["figures"][FIGURE_ID].update(
+        main_render_panel_counts=False, main_row_gap=table["main_row_gap"]
+    )
+    closed = _main_render(settings=settings).to_dict()
+    settings["figures"]["figures"][FIGURE_ID]["main_render_panel_counts"] = True
+    open_ = _main_render(settings=settings).to_dict()
+    twin = _render(settings=settings).to_dict()
+    assert row_gap(closed) == table["main_row_gap"] < table["panel_gap"]
+    assert row_gap(open_) == row_gap(twin) == 30
+
+
+def test_the_titled_twin_keeps_its_left_aligned_headings_and_subtitles() -> None:
+    cells = _cells(_render().to_dict())
+    assert all(cell["title"]["anchor"] == "start" for cell in cells)
+    assert all(len(cell["title"]["subtitle"]) >= 5 for cell in cells)
+    assert "axisLeft" not in _render().to_dict()["config"]
+
+
+def test_main_render_row_label_follows_the_diagnostics_q() -> None:
+    payload = _payload()
+    for variant in PANEL_GRID[1]:
+        payload["panels"][variant]["diagnostics"]["fdr_q"] = 0.1
+    assert "FDR (BY, q = 0.1)" in _texts(_main_render(payload).to_dict())
+
+
+def test_titled_twin_keeps_the_panel_headings_and_has_no_letters() -> None:
+    texts = _texts(_render().to_dict())
+    for heading in ("Papkou", "Papkou-FDR", "Topographer", "Topographer-FDR"):
+        assert heading in texts
+    assert any("Functional threshold" in str(t) for t in texts)
+    assert not [t for t in texts if isinstance(t, str) and t.isupper() and len(t) == 1]
+    assert "No FDR" not in texts
+
+
+def test_both_renders_compile_to_png() -> None:
+    for chart in (_main_render(), _render()):
+        assert vlc.vegalite_to_png(chart.to_dict())[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+# -- peak classes: stop-codon and synonymous peaks, and the per-panel key ------------
+
+STOP_COLOR = "#a50f15"  # STOP_CODON_CRIMSON
+SYNONYMOUS_COLOR = "#00897b"  # SYNONYMOUS_TEAL
+BLACK = "#111111"
+# Vega-Lite's own path for ``shape="x"``, the persistence diagrams' stop cross.
+CROSS_SHAPE = "M-1,-1L1,1M-1,1L1,-1"
+
+
+def _class_panel(index: int, variant: str, *, flag: bool = True, many: int = 0) -> dict:
+    """A panel with one peak of each class: plain, synonymous, stop, and both.
+
+    ``many`` extra synonymous peaks make a count with a thousands separator. The wild type's
+    amino-acid sequence is ``WT``; ``same_aa_as_wt`` has it but is not flagged synonymous.
+    """
+    names = ["plain", "syn", "stop", "both", "same_aa_as_wt"]
+    aa = ["A", "B", "C*", "D^", "WT"]
+    syn = [False, True, False, True, False]
+    names += [f"extra_{i}" for i in range(many)]
+    aa += ["E"] * many
+    syn += [True] * many
+    n = len(names)
+    columns = {
+        "dna_sequence": ["wt", *names, "valley"],
+        "aa_sequence": ["WT", *aa, "V"],
+        "raw_fitness": [0.0, *[0.1 * (index + 1)] * n, -0.2],
+        "standard_error": [0.06, *[0.04] * n, 0.08],
+        "is_peak": [False, *[True] * n, False],
+    }
+    if flag:
+        columns["is_synonymous"] = [None, *syn, None]
+    scatter = pl.DataFrame(columns)
+    peak_count = n
+    return {
+        "scatter": scatter,
+        "diagnostics": {
+            **VALUES[variant],
+            "peak_count": peak_count,
+            "wild_type_sequence": "wt",
+            "variant": variant,
+        },
+    }
+
+
+def _class_payload(**kwargs) -> dict:
+    panels = {}
+    for index, variant in enumerate(PANEL_VARIANTS):
+        panels[variant] = _class_panel(
+            index, variant, many=1234 if index == 0 else 0, **kwargs
+        )
+    return {"panels": panels}
+
+
+def _js_filter(expression: str, row: dict) -> bool:
+    """Evaluate a Vega filter made of ``datum.f == / != value``, ``&&`` and booleans."""
+
+    class Datum(dict):
+        __getattr__ = dict.get
+
+    python = (
+        expression.replace("&&", " and ").replace("true", "True").replace("datum.", "d.")
+    )
+    return bool(eval(python, {"d": Datum(row)}))  # noqa: S307
+
+
+def _peak_layers(cell: dict) -> list[dict]:
+    """Black triangles, teal triangles and crimson crosses, in drawing order."""
+    return [
+        layer
+        for layer in cell["layer"]
+        if layer.get("transform")
+        and "datum.is_peak == true" in layer["transform"][0]["filter"]
+    ]
+
+
+def _selected(spec: dict, layer: dict) -> set[str]:
+    rows = spec["datasets"][layer["data"]["name"]]
+    expression = layer["transform"][0]["filter"]
+    return {row["dna_sequence"] for row in rows if _js_filter(expression, row)}
+
+
+@pytest.mark.parametrize("main", [True, False])
+def test_peaks_are_black_and_teal_triangles_then_crosses_in_that_draw_order(main: bool) -> None:
+    payload = _class_payload()
+    spec = (_main_render(payload) if main else _render(payload)).to_dict()
+    for cell in _cells(spec):
+        layers = _peak_layers(cell)
+        assert [layer["mark"]["shape"] for layer in layers] == [
+            "triangle-up",
+            "triangle-up",
+            CROSS_SHAPE,
+        ]
+        assert [layer["mark"]["color"] for layer in layers] == [
+            BLACK,
+            SYNONYMOUS_COLOR,
+            STOP_COLOR,
+        ]
+        triangles, teal_triangles, crosses = layers
+        # Filled triangles; the cross is a stroke with no interior.
+        assert triangles["mark"]["filled"] is True and teal_triangles["mark"]["filled"] is True
+        assert crosses["mark"]["filled"] is False
+        black, teal, crimson = (_selected(spec, layer) for layer in layers)
+        assert "wt" not in black | teal | crimson
+        # Black triangles: ordinary peaks (no synonymous flag), including the one whose amino
+        # acids equal the wild type's. Teal triangles: every flagged peak, with or without a stop.
+        # Crosses: any stop symbol, over the peak's own marker (overlap with synonymous).
+        assert {"plain", "stop", "same_aa_as_wt"} <= black
+        assert not any(n.startswith("extra_") for n in black)
+        assert {"syn", "both"} <= teal and not teal & {"plain", "stop", "same_aa_as_wt"}
+        assert crimson == {"stop", "both"}
+        # Each peak has exactly one base marker; the cross is drawn on top of it.
+        assert not black & teal
+        assert crimson <= black | teal
+        order = cell["layer"].index
+        assert order(triangles) < order(teal_triangles) < order(crosses)
+
+
+def test_peak_markers_use_the_diagrams_opacity_and_the_cross_the_triangles_area() -> None:
+    from dubanevics2026topological.figures._charts import marker_config, tree_marker_size
+
+    settings = _settings()
+    settings["figures"]["rendering"].update(
+        stop_codon_tree_opacity=0.7, stop_codon_tree_size=70, stop_codon_stroke_width=0.5
+    )
+    settings["figures"]["figures"]["peak_uncertainty"]["peak_point_size"] = 112
+    rendering = {**settings["figures"]["rendering"], **settings["figures"]["figures"]["peak_uncertainty"]}
+    marker = marker_config(rendering, "stop_codon", default_shape="x")
+    spec = _render(_class_payload(), settings).to_dict()
+    triangle, teal, cross = (layer["mark"] for layer in _peak_layers(_cells(spec)[0]))
+    assert cross["shape"] == marker.shape == CROSS_SHAPE and cross["color"] == marker.color
+    # Figure 5's translucency on every peak marker; no white halo layer.
+    opacity = rendering["stop_codon_tree_opacity"]
+    assert triangle["opacity"] == teal["opacity"] == cross["opacity"] == opacity < 1.0
+    # On the diagrams the cross has the marker's own area (one tree_marker_size); here the triangle's.
+    assert triangle["size"] == teal["size"] == cross["size"] == rendering["peak_point_size"]
+    linear = (rendering["peak_point_size"] / tree_marker_size(rendering)) ** 0.5
+    assert cross["strokeWidth"] == pytest.approx(rendering["stop_codon_stroke_width"] * linear)
+    assert cross["filled"] is False
+
+
+def test_synonymous_is_the_leaves_flag_not_equality_with_the_wild_type() -> None:
+    spec = _render(_class_payload()).to_dict()
+    teal = _selected(spec, _peak_layers(_cells(spec)[1])[1])
+    # A peak whose amino acids equal the wild type's is not synonymous without the flag;
+    # a flagged peak is, whatever its amino acids.
+    assert "same_aa_as_wt" not in teal and "syn" in teal
+
+
+def test_without_the_leaves_flag_only_stop_codons_are_marked_and_keyed() -> None:
+    spec = _render(_class_payload(flag=False)).to_dict()
+    for cell in _cells(spec):
+        assert [layer["mark"]["shape"] for layer in _peak_layers(cell)] == [
+            "triangle-up",
+            CROSS_SHAPE,
+        ]
+        assert [layer["mark"]["color"] for layer in _peak_layers(cell)] == [
+            BLACK,
+            STOP_COLOR,
+        ]
+        labels = [t for t in _texts(cell) if "(" in str(t)]
+        assert not any(str(t).startswith("synonymous") for t in labels)
+        assert any(str(t).startswith("≥1 stop") for t in labels)
+
+
+@pytest.mark.parametrize("main", [True, False])
+def test_every_panel_keys_its_own_counts_top_right(main: bool) -> None:
+    payload = _class_payload()
+    settings = _settings()
+    settings["figures"]["rendering"]["persistence_legend_font_size"] = 14
+    spec = (
+        _main_render(payload, settings) if main else _render(payload, settings)
+    ).to_dict()
+    expected = {}
+    for variant in PANEL_VARIANTS:
+        scatter = payload["panels"][variant]["scatter"]
+        peaks = scatter.filter(pl.col("is_peak"))
+        stops = sum(any(c in aa for c in "*%^&") for aa in peaks["aa_sequence"])
+        synonymous = int(peaks["is_synonymous"].sum())
+        expected[variant] = [
+            f"peaks ({peaks.height:,})",
+            f"synonymous ({synonymous:,})",
+            f"≥1 stop ({stops:,})",
+        ]
+    assert any("," in label for labels in expected.values() for label in labels)
+    for variant, cell in zip(
+        [v for row in PANEL_GRID for v in row], _cells(spec), strict=True
+    ):
+        marks = [
+            layer["mark"]
+            for layer in cell["layer"]
+            if layer["mark"].get("type") == "text"
+            and "x" in layer["mark"]
+            and "y" in layer["mark"]
+        ]
+        glyphs, labels = marks[0::2], marks[1::2]
+        assert [m["text"] for m in labels] == expected[variant]
+        # Key glyphs: the persistence key's triangle, circle (deliberately not the plotted
+        # teal triangle) and cross.
+        assert [m["text"] for m in glyphs] == ["▲", "●", "×"]
+        assert [m["color"] for m in glyphs] == [BLACK, SYNONYMOUS_COLOR, STOP_COLOR]
+        # The persistence key's font size, one entry per line, block in the top right.
+        assert {m["fontSize"] for m in marks} == {14}
+        ys = [m["y"] for m in glyphs]
+        assert ys == pytest.approx([8 + 7, 8 + 7 + 18, 8 + 7 + 36])
+        assert glyphs[0]["x"] == glyphs[1]["x"] == glyphs[2]["x"]
+        assert labels[0]["x"] == glyphs[0]["x"] + 14
+        from dubanevics2026topological.figures._charts import _arial_text_width
+
+        widest = max(_arial_text_width(m["text"], 14) for m in labels)
+        assert glyphs[0]["x"] + 14 + widest == pytest.approx(300 - 8, abs=1)
+
+
+def test_the_twin_keeps_its_subtitle_peak_count_beside_the_key() -> None:
+    cells = _cells(_render(_class_payload()).to_dict())
+    assert cells[0]["title"]["subtitle"][0] == "1,239 peaks"
+    assert "peaks (1,239)" in _texts(cells[0])
+
+
+def test_the_key_uses_the_persistence_colours_from_the_palette() -> None:
+    from dubanevics2026topological.figures.palette import (
+        STOP_CODON_CRIMSON,
+        SYNONYMOUS_TEAL,
+    )
+
+    assert (STOP_CODON_CRIMSON, SYNONYMOUS_TEAL) == (STOP_COLOR, SYNONYMOUS_COLOR)
+
+
+def test_the_stop_symbols_are_the_annotations_stop_symbols() -> None:
+    from dubanevics2026topological.analysis.biological_annotations import (
+        STOP_CODON_SYMBOLS,
+    )
+    from dubanevics2026topological.figures.peak_uncertainty import STOP_SYMBOLS
+
+    assert set(STOP_SYMBOLS) == set(STOP_CODON_SYMBOLS)
+
+
+def test_a_scatter_flagged_by_the_panel_loader_colours_and_keys_like_the_leaves_flag() -> None:
+    """The loader's flag is Boolean with no nulls (non-peaks False); the figure reads it the same."""
+    from dubanevics2026topological.build.peak_panels import with_synonymous_flag
+
+    unflagged = _class_payload(flag=False)
+    flagged = _class_payload()
+    for variant in PANEL_VARIANTS:
+        reference = flagged["panels"][variant]["scatter"]
+        leaves = reference.filter(pl.col("is_peak")).select(
+            pl.col("dna_sequence").alias("peak_dna_sequence"), "is_synonymous"
+        )
+        scatter = with_synonymous_flag(unflagged["panels"][variant]["scatter"], leaves)
+        assert scatter["is_synonymous"].null_count() == 0
+        unflagged["panels"][variant]["scatter"] = scatter
+    assert _render(unflagged).to_dict() == _render(flagged).to_dict()

@@ -29,6 +29,7 @@ from typing import Any
 import polars as pl
 
 from dubanevics2026topological.analysis import ROOT
+from dubanevics2026topological.retired_environment import check_retired_environment
 
 FDR_FIXED_CUTOFF = "fdr_fixed_cutoff"
 DECLARATION_FIELDS = ("cutoff", "method", "q", "input_dir")
@@ -41,29 +42,16 @@ SCOPED_CUTOFFS = ("papkou_original", "median_reflected")
 
 @dataclass(frozen=True)
 class FdrSnapshot:
-    """The verified table, its threshold record and its identity."""
+    """The verified table, its threshold record and its scientific identity.
+
+    ``source`` feeds stage keys, fingerprints and product identities, so it holds only
+    parameters and the table content hash: never a code digest or the bytes of a record
+    that carries a run stamp.
+    """
 
     table: pl.DataFrame
     summary: dict[str, Any]
     source: dict[str, Any]
-
-
-def loader_source_sha256() -> str:
-    """Hash of the loader and threshold-rule sources, so a code change invalidates caches.
-
-    Stage code lists name only some modules and ``scientific_code_paths`` does not follow
-    imports, so every consumer reads this through the selection source and identity.
-    """
-    digest = hashlib.sha256()
-    for name in (
-        "fdr_selection.py",
-        "functional_threshold.py",
-        "classification_probability_scans.py",
-        "candidate_threshold.py",
-    ):
-        digest.update(name.encode("utf-8"))
-        digest.update((Path(__file__).with_name(name)).read_bytes())
-    return digest.hexdigest()
 
 
 def table_name(applied: float, cutoff: str, method: str, q: float) -> str:
@@ -89,9 +77,10 @@ def _cutoff_record(provenance: Mapping[str, Any], cutoff: str) -> Mapping[str, A
 
 def _snapshot_directory(input_dir: str, root: Path | None) -> Path:
     """``input_dir`` under the repository root; ``data/processed/...`` follows
-    ``FITNESSTREE_PROCESSED_ROOT`` when that names another processed folder."""
+    ``DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT`` when that names another processed folder."""
+    check_retired_environment()
     parts = Path(input_dir).parts
-    override = os.environ.get("FITNESSTREE_PROCESSED_ROOT", "").strip()
+    override = os.environ.get("DUBANEVICS2026TOPOLOGICAL_PROCESSED_ROOT", "").strip()
     if override and parts[:2] == ("data", "processed"):
         return Path(override).joinpath(*parts[2:])
     return (ROOT if root is None else Path(root)) / input_dir
@@ -179,7 +168,7 @@ def load_fdr_snapshot(
     root: Path | None = None,
 ) -> FdrSnapshot:
     """Read and verify the declared FDR classification table."""
-    summary, path, provenance_path = _summary_and_path(declaration, root=root)
+    summary, path, _ = _summary_and_path(declaration, root=root)
     if not path.is_file():
         raise FileNotFoundError(
             f"FDR classification table {path} is missing; run "
@@ -206,8 +195,6 @@ def load_fdr_snapshot(
         "rule": FDR_FIXED_CUTOFF,
         "table": path.name,
         "table_sha256": actual,
-        "loader_sha256": loader_source_sha256(),
-        "provenance_sha256": _sha256(provenance_path),
         "cutoff": summary["cutoff"],
         "method": summary["method"],
         "q": summary["q"],

@@ -63,14 +63,26 @@ def test_figure_six_maps_the_peak_uncertainty_render(tmp_path: Path):
 def test_numbered_external_and_exploratory_copies(figures: Path):
     result = name_outputs(figures, ENTRIES)
     assert (figures / "main" / "fig1_tree.png").read_bytes() == b"tree"
-    assert (
-        figures / "titled" / "main" / "fig1_tree.png"
-    ).read_bytes() == b"tree titled"
+    # A main-text figure's titled twin is unnumbered: it stays in canonical/titled/.
+    assert not (figures / "titled" / "main").exists() or not list(
+        (figures / "titled" / "main").glob("*.png")
+    )
+    assert (figures / "canonical" / "titled" / "tree.png").is_file()
+    assert not (figures / "titled" / "exploratory" / "tree.png").exists()
     assert (figures / "main" / "fig2_workflow.png").read_bytes() == b"slide"
     assert (figures / "exploratory" / "grid.png").read_bytes() == b"grid"
     assert not (figures / "exploratory" / "tree.png").exists()
     assert result.planned == ["fig3_later"]
     assert result.missing == []
+
+
+def test_canonical_unnumbered_entry_stays_in_canonical_only(figures: Path):
+    entries = [*ENTRIES, Entry(section="canonical", desc="grid_view", source="grid")]
+    name_outputs(figures, entries)
+    assert (figures / "canonical" / "grid.png").exists()
+    assert not (figures / "exploratory" / "grid.png").exists()
+    with pytest.raises(ValueError):
+        _validate([Entry(section="canonical", number="1", desc="a", source="a")])
 
 
 def test_manifest_records_hashes(figures: Path):
@@ -106,7 +118,6 @@ def test_missing_manuscript_external_figures_in_fresh_output(tmp_path: Path):
     assert [path for path in result.missing if path.startswith("external/")] == [
         "external/workflow.png",
         "external/merge_tree_simplification_parametric_bootstrap.png",
-        "external/topographer_fdr_tree_band_simplification.png",
     ]
 
 
@@ -177,6 +188,7 @@ def test_tables_are_copied_to_numbered_names(tmp_path: Path):
     with (tmp_path / "manifest.csv").open() as stream:
         rows = list(csv.DictReader(stream))
     assert {row["variant"] for row in rows} == {"csv", "html", "md", "json"}
+    assert "sha256" not in rows[0]
     renumbered = [TableEntry(section="main", number="3", desc="summary", source="t")]
     result = name_tables(tmp_path, renumbered)
     assert not (tmp_path / "main" / "tab1_summary.csv").exists()
@@ -253,3 +265,29 @@ def test_duplicate_table_numbers_and_sources_are_refused():
                 TableEntry(section="main", number="2", desc="b", source="a"),
             ]
         )
+
+
+def test_main_titled_copies_are_removed_and_supplementary_ones_kept(figures: Path):
+    _png(figures / "titled" / "main" / "fig1_tree.png", b"old numbered twin")
+    _png(figures / "canonical" / "sup.png", b"sup")
+    _png(figures / "canonical" / "titled" / "sup.png", b"sup titled")
+    entries = [
+        Entry(section="main", number="1", desc="tree", source="tree"),
+        Entry(section="supplementary", number="S1", desc="sup", source="sup"),
+    ]
+    name_outputs(figures, entries)
+    assert not (figures / "titled" / "main" / "fig1_tree.png").exists()
+    assert (figures / "titled" / "supplementary" / "figS1_sup.png").read_bytes() == b"sup titled"
+
+
+def test_readmes_list_every_manuscript_figure_source():
+    import tomllib
+
+    config = tomllib.loads((ROOT / "config" / "manuscript.toml").read_text())
+    for section in ("main", "supplementary"):
+        readme = (ROOT / "output" / "figures" / section / "README.md").read_text()
+        for fig in config["figure"]:
+            if fig.get("section") != section or fig.get("external"):
+                continue
+            assert f"`{fig['source']}`" in readme, (section, fig["source"])
+            assert f"fig{fig['number']}_{fig['desc']}.png" in readme, (section, fig["desc"])

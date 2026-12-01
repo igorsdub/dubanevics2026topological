@@ -27,6 +27,7 @@ from dubanevics2026topological.results import (
     write_product_readme,
     write_root_readme,
 )
+from dubanevics2026topological.results.superseded import supersede_stale
 from dubanevics2026topological.tables import _public_table
 
 from .selected_landscape import PreparedLandscape
@@ -158,6 +159,7 @@ def _publish(
             shutil.rmtree(staging)
             write_product_readme(product_root, product_type)
             write_root_readme(context.output_root)
+            supersede_stale(context.output_root, product_type, existing)
             return existing, manifest
         manifest = Manifest(
             product_type=product_type,
@@ -191,6 +193,7 @@ def _publish(
             shutil.rmtree(staging)
         write_product_readme(product_root, product_type)
         write_root_readme(context.output_root)
+        supersede_stale(context.output_root, product_type, target)
         return target, manifest
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)

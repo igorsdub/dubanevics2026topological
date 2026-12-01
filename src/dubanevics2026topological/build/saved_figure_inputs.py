@@ -20,10 +20,16 @@ from ..results import (
     processed,
 )
 from ..results.processed import state_for_selection
+from ..simplification.bootstrap_smoothed_tree import StaleCheckpointError
+from ..simplification.checkpoint_identity import AmbiguousCheckpointError
 from ..threshold.functional_threshold import MEDIAN_REFLECTED, CandidateThreshold
 from .pooled_scatter_product import _peak_inputs
 from .threshold_diagnostics_product import _threshold_inputs
 from .tree_layout_products import _tree_for_leaf
+
+# Only a missing, stale or ambiguous bootstrap input means the saved product has to
+# be rebuilt; a busy lock, a config error or a slot lagging its checkpoint is not.
+_INPUT_ERRORS = (FileNotFoundError, StaleCheckpointError, AmbiguousCheckpointError)
 
 
 def _landscape_for_tree(products: PresentationProducts, tree: Any) -> Any:
@@ -413,7 +419,13 @@ def load_bootstrap_codon_entropy_product(
         _product_identity,
     )
 
-    hashes = _codon_entropy_input_hashes(context)
+    try:
+        hashes = _codon_entropy_input_hashes(context)
+    except _INPUT_ERRORS as exc:
+        raise MissingProductError(
+            "Inputs of the bootstrap_codon_entropy product are missing or stale "
+            f"({exc}); run `bootstrap-codon-entropy-product` first."
+        ) from exc
     settings = load_settings(context=context)
     selection = resolve_candidate_selection(settings, context=context)
     identity = _product_identity(settings, selection)
@@ -497,12 +509,25 @@ def load_bootstrap_band_quantile_scan_product(
     must be full and byte-intact; otherwise ``MissingProductError``. The caller
     must not fall back to render-time science.
     """
+    from ..analysis.bootstrap_band_quantile_scan import (
+        SCAN_FILE,
+        SURVIVAL_FILE,
+        ensure_scan_tables,
+    )
     from .bootstrap_band_quantile_scan_product import (
         _band_scan_input_hashes,
         _identity,
     )
 
-    hashes = _band_scan_input_hashes(context)
+    try:
+        # Restores the scan tables from the processed deposit when output/ has none.
+        ensure_scan_tables(settings, bootstrap, context=context)
+        hashes = _band_scan_input_hashes(context)
+    except _INPUT_ERRORS as exc:
+        raise MissingProductError(
+            "Inputs of the bootstrap_band_quantile_scan product are missing or stale "
+            f"({exc}); run `bootstrap-band-quantile-scan-product` first."
+        ) from exc
     identity = _identity(settings, bootstrap)
     try:
         product = load(
@@ -525,15 +550,15 @@ def load_bootstrap_band_quantile_scan_product(
             "bootstrap_band_quantile_scan product is stale; "
             "run `bootstrap-band-quantile-scan-product`."
         )
-    for name in ("scan.parquet", "survival.parquet", "metadata.json"):
+    for name in (SCAN_FILE, SURVIVAL_FILE, "metadata.json"):
         if name not in product.artifacts:
             raise MissingProductError(
                 f"bootstrap_band_quantile_scan product missing {name}; "
                 "run `bootstrap-band-quantile-scan-product`."
             )
     return {
-        "scan": pl.read_parquet(product.artifacts["scan.parquet"]),
-        "survival": pl.read_parquet(product.artifacts["survival.parquet"]),
+        "scan": pl.read_parquet(product.artifacts[SCAN_FILE]),
+        "survival": pl.read_parquet(product.artifacts[SURVIVAL_FILE]),
         "metadata": json.loads(
             product.artifacts["metadata.json"].read_text(encoding="utf-8")
         ),

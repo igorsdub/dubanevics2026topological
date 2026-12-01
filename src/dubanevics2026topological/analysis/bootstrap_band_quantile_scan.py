@@ -7,11 +7,11 @@ nominal peak survives when its persistence is strictly greater than ``tau``.
 
 Two tables come out of this stage:
 
-- ``scan.parquet`` (``q``, ``c``, ``surviving_peaks``): ``q`` swept over a fine
+- ``peaks_by_band_quantile.parquet`` (``q``, ``c``, ``surviving_peaks``): ``q`` swept over a fine
   grid from 0 to 1, ``c(q)`` from ``band_width`` itself (no second quantile
   implementation) and the count of peaks with persistence above ``2c(q)``.
   ``c`` is non-decreasing in ``q``, so the count is non-increasing.
-- ``survival.parquet`` (``tau``, ``surviving_peaks``): the full survival curve of
+- ``peaks_by_threshold.parquet`` (``tau``, ``surviving_peaks``): the full survival curve of
   the nominal persistences, evaluated at ``tau = 0`` and at every distinct
   persistence, so its steps are exact. It needs no bootstrap draws.
 
@@ -24,7 +24,7 @@ and never recomputes the bootstrap.
 
 Where the tables are kept: the scan of each of the four variants (``published``,
 ``published_by``, ``reflected``, ``reflected_by``) is also published to
-``data/processed/band_quantile_scan/<state>/`` (``scan.parquet``, ``survival.parquet``
+``data/processed/band_quantile_scan/<state>/`` (``peaks_by_band_quantile.parquet``, ``peaks_by_threshold.parquet``
 and ``provenance.json``); the scan figures read that folder, and a missing scan in
 ``output/`` is restored from it. A no-FDR scan exists only where its bootstrap result does.
 """
@@ -53,8 +53,14 @@ from . import get_run_context
 from .checkpoint import checkpoint_lock
 
 SECTION = "bootstrap_band_quantile_scan"
-SCAN_FILE = "scan.parquet"
-SURVIVAL_FILE = "survival.parquet"
+# The two table names, defined once. Folders written before the rename hold ``scan.parquet`` and
+# ``survival.parquet``; those are read only by the import path and removed when a scan is
+# (re)published (``LEGACY_FILES``).
+SCAN_FILE = "peaks_by_band_quantile.parquet"
+SURVIVAL_FILE = "peaks_by_threshold.parquet"
+LEGACY_SCAN_FILE = "scan.parquet"
+LEGACY_SURVIVAL_FILE = "survival.parquet"
+LEGACY_FILES = (LEGACY_SCAN_FILE, LEGACY_SURVIVAL_FILE)
 RECORD_NAME = "provenance.json"
 SCAN_COLUMNS = ("q", "c", "surviving_peaks")
 SURVIVAL_COLUMNS = ("tau", "surviving_peaks")
@@ -260,7 +266,27 @@ def publish_scan(state: str, context: Any | None = None) -> Path:
     target.mkdir(parents=True, exist_ok=True)
     for name in (SCAN_FILE, SURVIVAL_FILE, RECORD_NAME):
         shutil.copyfile(source / name, target / name)
+    remove_legacy_files(target)
     return target
+
+
+def remove_legacy_files(directory: Path) -> list[Path]:
+    """Delete the pre-rename ``scan.parquet`` and ``survival.parquet`` of ``directory``.
+
+    A folder that only has the old names is "not built": the new tables are written from the
+    checkpoint beside them and the old ones are removed, so none is left stale. Nothing is
+    removed unless both new tables are already there, so a folder never ends up with neither
+    layout.
+    """
+    removed: list[Path] = []
+    if not all((directory / name).is_file() for name in (SCAN_FILE, SURVIVAL_FILE)):
+        return removed
+    for name in LEGACY_FILES:
+        legacy = directory / name
+        if legacy.is_file():
+            legacy.unlink()
+            removed.append(legacy)
+    return removed
 
 
 def compute_bootstrap_band_quantile_scan(
@@ -306,6 +332,7 @@ def compute_bootstrap_band_quantile_scan(
         if panel is not None:
             record = {**record, "graph": panel.as_dict()}
         _write_json_atomic(record, path.parent / RECORD_NAME)
+        remove_legacy_files(path.parent)
     if panel is not None and path.parent == scan_dir(context):
         publish_scan(panel.state, context)
     return scan

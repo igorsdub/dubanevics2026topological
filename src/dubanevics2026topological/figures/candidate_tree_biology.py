@@ -20,14 +20,18 @@ import polars as pl
 
 from ._charts import (
     annotated_peaks,
+    annotation_legend,
     band_trapezoid_frame,
     band_trapezoid_layer,
     biology_axis_contract,
     compose_tree_layers,
+    draws_wild_type_star,
+    main_stop_legend_label,
     marker_config,
     overlay_count_colorbar,
     padded_scalar_domain,
     peak_marker_layers,
+    peak_stop_count,
     persistence_legend_layers,
     persistence_panel_size,
     publication_scalar_scales,
@@ -38,6 +42,7 @@ from ._charts import (
     wild_type_identities,
     wild_type_layers,
 )
+from ._panel_letters import panel_letters, pin_y_axis_title, with_panel_letter
 from .palette import (
     DARK_GREY,
     PEAK_GREY,
@@ -146,6 +151,11 @@ class BiologyRow:
     # Count-label layers (``_count_labels.branch_count_labels``), drawn over the
     # branches and their overlays and under the stop-codon crosses and the star.
     tree_labels: list[Any] = field(default_factory=list)
+    # Sequence identities of the row's synonymous leaves (``synonymous_leaf_edges``'
+    # peaks). The diagram's key then names them, ``synonymous (n)``, counting
+    # the drawn markers (the wild type is its own star); empty, no entry. The row
+    # draws the branches and markers itself (``tree_overlays``, ``persistence_markers``).
+    synonymous_leaves: frozenset[str] = frozenset()
 
 
 def assemble_biology_chart(
@@ -156,15 +166,41 @@ def assemble_biology_chart(
     stop_rendering: dict[str, Any],
     biology_rendering: dict[str, Any],
     rows: Sequence[BiologyRow],
+    headings: bool = True,
+    population: pl.DataFrame | None = None,
 ) -> Any:
     """Stack the rows, share the scalar axes and apply the figure config.
 
     Any number of rows (at least one) is stacked top to bottom; the persistence
-    x-axis title is drawn on the last row only.
+    x-axis title is drawn on the last row only. ``headings=True`` (the titled twin)
+    gives every row its title and subtitle; ``headings=False`` (the main render)
+    gives none and puts a panel letter, A, B, ..., on each row's tree panel.
+
+    ``population`` (a frame with a ``scalar`` column: every sequence's raw fitness)
+    puts the full-graph figure's vertical fitness histogram
+    (``full_tree_persistence._vertical_histogram``) at the left of every row's tree.
+    It then owns the row's fitness axis (and its panel letter): the tree draws no y
+    axis and the diagram no y tick labels. Without it the rows are tree | diagram.
     """
     if not rows:
         raise ValueError("A biology chart needs at least one row.")
+    # A diagram key with a wild-type entry anywhere in the figure replaces the "WT" text
+    # beside the star on every row's tree (the tree key here is the outcome key, which
+    # has no wild-type entry).
+    wild_type_keyed = any(
+        spec.diagram_legend
+        and bool(
+            wild_type_identities(spec.wild_type_source)
+            & set(spec.pairs["birth_label"].to_list())
+        )
+        for spec in rows
+    )
+    # The main render names the wild type in a key under each tree instead, so no row
+    # writes "WT" beside the star, and the stop-codon entry reads "≥1 stop codon".
+    main = not headings
+    wild_type_keyed = wild_type_keyed or main
     charts = []
+    letters = panel_letters(len(rows))
     for row_index, spec in enumerate(rows):
         tree = study_biology_tree_chart(
             spec.data, candidate, appearance, rendering, count_domain=spec.count_domain
@@ -177,14 +213,78 @@ def assemble_biology_chart(
             overlays=spec.tree_overlays,
             count_labels=spec.tree_labels,
             stop_markers=[stop_tree_points_layer(spec.stop_points, stop_rendering)],
-            keys=outcome_key_overlay(spec, candidate, appearance, rendering),
-            wild_type=wild_type_layers(spec.wild_type_source, rendering),
+            keys=[
+                *outcome_key_overlay(
+                    spec,
+                    candidate,
+                    appearance,
+                    {
+                        **rendering,
+                        "wild_type_label": not wild_type_keyed,
+                        # The wild-type key takes the bottom line of the tree's
+                        # bottom-left corner; an outcome key that lands there stacks
+                        # above it, and the emptiest-corner choice avoids the corner.
+                        **(
+                            {
+                                "outcome_legend_excluded_corners": ("bottom-left",),
+                                "wild_type_key_at_bottom_left": True,
+                            }
+                            if main and draws_wild_type_star(spec.wild_type_source)
+                            else {}
+                        ),
+                    },
+                ),
+                *(
+                    [
+                        annotation_legend(
+                            panel_width,
+                            tree_panel_size(rendering, appearance)[1],
+                            rendering,
+                            wild_type=True,
+                            stop_codon=False,
+                        )
+                    ]
+                    if main and draws_wild_type_star(spec.wild_type_source)
+                    else []
+                ),
+            ],
+            wild_type=wild_type_layers(
+                spec.wild_type_source, rendering, label=not wild_type_keyed
+            ),
         ).resolve_scale(color="independent")
         tree = biology_axis_contract(tree, y_title="Fitness (at birth, WT = 0)")
         if spec.count_domain is not None:
             tree = overlay_count_colorbar(
                 tree, appearance, rendering, spec.count_domain, width=panel_width
             )
+        if population is None:
+            if not headings:
+                tree = with_panel_letter(tree, letters[row_index], rendering)
+        else:
+            from .full_tree_persistence import _vertical_histogram, _without_y_axes
+
+            histogram = _vertical_histogram(
+                population.select(pl.col("scalar").alias("raw_fitness")),
+                candidate.scalar_domain,
+                {
+                    **appearance,
+                    "persistence": {
+                        **appearance.get("persistence", {}),
+                        "histogram_width": int(
+                            appearance.get("left_histogram_width", 45)
+                        ),
+                    },
+                },
+                {**rendering, "tree_axis_title": "Fitness (at birth, WT = 0)"},
+                median=float(population["scalar"].median()),
+            )
+            if not headings:
+                histogram = with_panel_letter(histogram, letters[row_index], rendering)
+            tree = alt.hconcat(
+                histogram,
+                _without_y_axes(tree),
+                spacing=int(appearance.get("left_histogram_gap", 0)),
+            ).resolve_scale(x="independent", color="independent")
         persistence_appearance = {
             **appearance,
             "persistence": {
@@ -224,6 +324,10 @@ def assemble_biology_chart(
         # The key sits inside the diagram, bottom right, one entry per line.
         # A row with ``diagram_legend`` false (the band-simplified row of
         # ``candidate_tree_bootstrap_biology``) draws none of it.
+        synonymous_drawn = len(
+            (spec.synonymous_leaves - wild_type)
+            & set(spec.pairs["birth_label"].to_list())
+        )
         legend_layers = (
             persistence_legend_layers(
                 *persistence_panel_size(persistence_appearance, rendering),
@@ -232,6 +336,17 @@ def assemble_biology_chart(
                 stop_codon=(
                     "birth_has_stop_codon" in spec.pairs.columns
                     and bool(spec.pairs["birth_has_stop_codon"].any())
+                ),
+                synonymous=synonymous_drawn > 0,
+                counts={
+                    "peak": spec.pairs.height,
+                    "synonymous": synonymous_drawn,
+                    "stop_codon": peak_stop_count(spec.stop_points),
+                },
+                **(
+                    {"stop_label": main_stop_legend_label(rendering)}
+                    if main
+                    else {}
                 ),
             )
             if spec.diagram_legend
@@ -243,7 +358,8 @@ def assemble_biology_chart(
         persistence = biology_axis_contract(
             persistence,
             y_title=None,
-            y_tick_labels=bool(rendering.get("persistence_y_tick_labels", False)),
+            y_tick_labels=bool(rendering.get("persistence_y_tick_labels", False))
+            and population is None,
             x_title=rendering.get("persistence_x_title", "Fitness at death")
             if row_index == len(rows) - 1
             else None,
@@ -251,17 +367,17 @@ def assemble_biology_chart(
         row = alt.hconcat(
             tree, persistence, spacing=int(rendering.get("panel_gap", 10))
         ).resolve_scale(x="independent", y="shared", color="independent")
-        charts.append(
-            row.properties(
+        if headings:
+            row = row.properties(
                 title=alt.TitleParams(
                     text=spec.title, subtitle=spec.subtitle, anchor="start"
                 )
             )
-        )
+        charts.append(row)
     chart = alt.vconcat(*charts, spacing=int(rendering.get("comparison_panel_gap", 16)))
     chart = chart.resolve_scale(x="independent", y="independent", color="independent")
     chart = publication_scalar_scales(chart, candidate.scalar_domain, rendering)
-    return (
+    chart = (
         chart.configure(font=rendering.get("font_family", "Arial, Liberation Sans, Helvetica, sans-serif"))
         .configure_axis(
             labelFontSize=int(rendering.get("font_size", 15)),
@@ -280,6 +396,7 @@ def assemble_biology_chart(
         )
         .configure_view(strokeWidth=0)
     )
+    return chart if headings else pin_y_axis_title(chart, rendering)
 
 
 def persistence_band_layers(
@@ -671,8 +788,13 @@ def outcome_legend_layer(
     height: float,
     title: str | None = None,
     corner: str = "top-right",
+    bottom_offset: float | None = None,
 ):
     """Draw an outcome key inside a tree panel, in the given corner.
+
+    ``bottom_offset`` (pixels) lifts a bottom-corner key's last row's bottom edge that far
+    above the panel's bottom edge instead of ``outcome_legend_inset``: the room another
+    key (the wild-type key) holds at the bottom of the same corner.
 
     ``entries`` are ``(label, colour, filled)`` triples: always a filled triangle
     (``filled`` is true; no hollow markers), matching the persistence markers. The key is pixel-positioned marks (no Vega legend),
@@ -693,9 +815,8 @@ def outcome_legend_layer(
     else:
         glyph_x = metrics.inset + metrics.marker_half
         text_left = glyph_x + metrics.glyph_gap
-    top = (
-        metrics.inset if vertical == "top" else height - metrics.inset - metrics.height
-    )
+    bottom_gap = metrics.inset if bottom_offset is None else bottom_offset
+    top = metrics.inset if vertical == "top" else height - bottom_gap - metrics.height
     layers = []
     row = 0
     if title:
@@ -802,7 +923,9 @@ def tree_ink(
         marker = marker_config(rendering, "wild_type", default_shape="star")
         star_half = math.sqrt(marker.size) / 2
         parts.append(runs(wild_type, star_half, star_half))
-        if "marker_label" in wild_type.columns:
+        if "marker_label" in wild_type.columns and rendering.get(
+            "wild_type_label", True
+        ):
             for row in wild_type.iter_rows(named=True):
                 half_width = (
                     estimate_text_width(str(row["marker_label"]), font_size) / 2
@@ -920,7 +1043,28 @@ def outcome_legend_corner(
         stop_points=stop_points,
         wild_type_source=wild_type_source,
     )
-    return min(INSET_CORNERS, key=lambda corner: scores[corner])
+    # A corner another key already holds (the main render's wild-type key sits at the
+    # bottom-left) is not eligible.
+    excluded = set(rendering.get("outcome_legend_excluded_corners", ()))
+    eligible = [corner for corner in INSET_CORNERS if corner not in excluded]
+    return min(eligible or INSET_CORNERS, key=lambda corner: scores[corner])
+
+
+def wild_type_key_clearance(rendering: dict[str, Any]) -> float:
+    """Return the pixels from the panel's bottom edge to clear the bottom-left wild-type key.
+
+    The key's line is centred ``12`` pixels above the bottom edge (``annotation_legend_y``
+    unset) and is ``annotation_legend_font_size`` tall; ``outcome_legend_wild_type_gap``
+    pixels separate it from the outcome key stacked above.
+    """
+    font_size = int(
+        rendering.get(
+            "annotation_legend_font_size", rendering.get("legend_font_size", 15)
+        )
+    )
+    centre = float(rendering.get("annotation_legend_bottom", 12))
+    gap = float(rendering.get("outcome_legend_wild_type_gap", 6))
+    return centre + font_size / 2 + gap
 
 
 def outcome_key_overlay(
@@ -943,6 +1087,13 @@ def outcome_key_overlay(
         stop_points=spec.stop_points,
         wild_type_source=spec.wild_type_source,
     )
+    # The wild-type key holds the bottom-left corner's bottom line (main render): a key
+    # that lands there, forced or chosen, is stacked directly above it, never over it.
+    bottom_offset = (
+        wild_type_key_clearance(rendering)
+        if rendering.get("wild_type_key_at_bottom_left") and corner == "bottom-left"
+        else None
+    )
     return [
         outcome_legend_layer(
             key.entries,
@@ -951,6 +1102,7 @@ def outcome_key_overlay(
             height=height,
             title=key.title,
             corner=corner,
+            bottom_offset=bottom_offset,
         )
     ]
 

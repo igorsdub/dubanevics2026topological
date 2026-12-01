@@ -30,6 +30,83 @@ BRANCH_COUNT_LABEL_COLLISIONS = ("nudge", "rotate")
 DEFAULT_BRANCH_COUNT_LABEL_COLLISION = "nudge"
 
 
+# Tick values of every count colour bar (those not above the figure's largest
+# count are drawn) and their one label format: thousands read 1K and 10K. The tree
+# bars and the Papkou agreement figure's density bar share these.
+COUNT_LEGEND_TICKS = (1, 10, 100, 1000, 10000)
+# The same format as a Vega expression, for a native Vega legend.
+COUNT_TICK_LABEL_EXPR = (
+    "datum.value >= 1000 ? datum.value / 1000 + 'K' : datum.value"
+)
+# Advance widths in em of the digits and of "K" in the figure font (Arial).
+_DIGIT_EM = 0.556
+_K_EM = 0.667
+# Clear space required between neighbouring tick labels: about one digit width at the
+# 15 pt tick font (8 px).
+COUNT_LABEL_GAP = 8.0
+
+
+def count_tick_label(value: int) -> str:
+    """Return a count tick label: 1, 10, 100, 1K, 10K (capital K from a thousand)."""
+    value = int(value)
+    return f"{value // 1000}K" if value >= 1000 else str(value)
+
+
+def count_tick_label_width(label: str, font_size: float) -> float:
+    """Return the estimated pixel width of a tick label at ``font_size``."""
+    return font_size * sum(_K_EM if char == "K" else _DIGIT_EM for char in label)
+
+
+def count_ticks_for(
+    maximum: float, length: float, font_size: float, gap: float = COUNT_LABEL_GAP
+) -> list[int]:
+    """Return the tick values a count bar of ``length`` pixels labels.
+
+    One rule for every bar: the shared set (1, 10, 100, 1K, 10K) up to ``maximum``,
+    thinned to every k-th value from count one, with the smallest k at which
+    neighbouring labels (centred on a log bar) clear each other by ``gap`` pixels.
+    A bar over the full range reads 1, 100, 10K, whatever the largest count (the bar
+    spans log10(maximum) decades, so a larger maximum needs a longer bar, see
+    ``minimum_count_bar_length``); a narrower range spreads the ticks and keeps more.
+    """
+    ticks = [value for value in COUNT_LEGEND_TICKS if value <= max(1.0, maximum)]
+    if len(ticks) < 2 or maximum <= 1 or length <= 0:
+        return ticks[:1] if length > 0 else ticks
+    per_decade = length / math.log10(maximum)
+    widths = {
+        value: count_tick_label_width(count_tick_label(value), font_size)
+        for value in ticks
+    }
+    for stride in range(1, len(ticks)):
+        chosen = ticks[::stride]
+        if all(
+            (math.log10(right) - math.log10(left)) * per_decade
+            >= (widths[left] + widths[right]) / 2 + gap
+            for left, right in zip(chosen, chosen[1:])
+        ):
+            return chosen
+    return ticks[:1]
+
+
+def minimum_count_bar_length(
+    font_size: float, gap: float = COUNT_LABEL_GAP, maximum: float = 140000.0
+) -> float:
+    """Return the shortest bar length that still labels 1, 100 and 10K.
+
+    For a tree whose largest count is ``maximum`` (default 140,000, a little past the
+    largest count of any figure: the full graph's 135K) those labels sit two decades
+    apart on a bar of ``log10(maximum)`` decades; the bar must put neighbouring labels
+    half their widths plus ``gap`` apart. One length for every bar, so that the small
+    trees and the full graph both read 1, 100, 10K.
+    """
+    widths = [
+        count_tick_label_width(count_tick_label(value), font_size)
+        for value in (1, 100, 10000)
+    ]
+    need = max((a + b) / 2 + gap for a, b in zip(widths, widths[1:]))
+    return need / 2 * math.log10(maximum)
+
+
 def branch_count_domain(count_domain: tuple[float, float]) -> tuple[float, float]:
     """Return the log colour domain, from count one to the largest count."""
     maximum = max(1.0, float(count_domain[1]))

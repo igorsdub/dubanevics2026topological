@@ -6,15 +6,20 @@ from types import SimpleNamespace
 import altair as alt
 import polars as pl
 import pytest
-from _figure_labels import SENTINEL, label_quantities
+from _figure_labels import (
+    SENTINEL,
+    label_quantities,
+    panel_letter_marks_in,
+    panel_letters_in,
+)
 
 from dubanevics2026topological.figures import (
-    study_tree_persistence_metrics as metrics_module,
+    published_tree_persistence_metrics as metrics_module,
 )
 from dubanevics2026topological.figures._charts import plot_data_with_saved_metrics
 from dubanevics2026topological.figures.palette import HORTON_STRAHLER_COLORS
 from dubanevics2026topological.figures.registry import get_spec
-from dubanevics2026topological.figures.study_tree_persistence_metrics import (
+from dubanevics2026topological.figures.published_tree_persistence_metrics import (
     study_metric_persistence_table,
     study_metric_scale,
 )
@@ -163,7 +168,7 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
         "figures": {
             "rendering": {},
             "figures": {
-                "study_tree_persistence_metrics": {
+                "published_tree_persistence_metrics": {
                     "font_size": 19,
                     "colorbar_x_fraction": 0.9,
                     "branch_count_title": "Branch vertex count",
@@ -212,7 +217,7 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
     monkeypatch.setattr(_charts, "plot_persistence", fake_persistence)
     monkeypatch.setattr(metrics_module, "plot_persistence", fake_persistence)
     quantities = label_quantities()
-    chart = get_spec("study_tree_persistence_metrics").render(
+    chart = get_spec("published_tree_persistence_metrics").render(
         {"comparison": payload, "manuscript_quantities": quantities},
         settings,
         "vanilla",
@@ -223,6 +228,13 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
     assert all(len(row["hconcat"]) == 2 for row in spec["vconcat"])
     assert all(row["resolve"]["scale"]["y"] == "shared" for row in spec["vconcat"])
     assert spec["title"]["text"] == "Papkou graph"
+    # The first row's key has a wild-type entry, so no row writes "WT" beside the star.
+    wild_type_texts = [
+        item
+        for item in _walk_spec(spec)
+        if item.get("encoding", {}).get("text", {}).get("field") == "marker_label"
+    ]
+    assert not wild_type_texts
     # Registry provenance: the sentinels differ from the two peaks this synthetic
     # tree has, and no recomputed three-decimal threshold is printed.
     assert spec["title"]["subtitle"] == [
@@ -253,10 +265,10 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
         # Every row's colour bar is overlaid on its tree, none on the persistence panel.
         assert len(tree_panel["layer"]) == 2
         tree_y = tree_panel["layer"][0]["layer"][0]["encoding"]["y"]
-        # Only the first diagram is keyed (a layer over the diagram); the others are
-        # bare diagrams. No legend row sits below any of them.
+        # Every diagram carries its peak total (a layer over the diagram); no legend row
+        # sits below any of them.
         assert "vconcat" not in persistence_panel
-        persistence_chart = persistence_panel["layer"][0] if index == 0 else persistence_panel
+        persistence_chart = persistence_panel["layer"][0]
         persistence_base = persistence_chart["encoding"]
         diagram_text = {
             item["mark"].get("text")
@@ -268,13 +280,21 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
             for item in _walk(tree_panel["layer"][0])
             if isinstance(item.get("mark"), dict) and item["mark"].get("type") == "text"
         }
+        import re
+
+        totals = [t for t in diagram_text if re.fullmatch(r"[\d,]+ peaks", str(t))]
+        assert len(totals) == 1  # the peak total, bottom right, in every row
+        assert "valley" not in diagram_text and "stop codon" not in diagram_text
+        if index == 1:
+            # The Hamming row: one line per distance, "value: leaves", with its swatch.
+            lines = [t for t in diagram_text if re.fullmatch(r"\d+: [\d,]+", str(t))]
+            assert lines and "■" in diagram_text
+        else:
+            assert "■" not in diagram_text
         if index == 0:
-            # "peak" alone, inside the first diagram; one wild-type key under the tree.
-            assert {"peak", "wild type"} & diagram_text == {"peak"}
-            assert "valley" not in diagram_text and "stop codon" not in diagram_text
+            # One wild-type key under the tree.
             assert "Wild type" in tree_text
         else:
-            assert not diagram_text
             assert not {"Wild type", "Stop codon containing peaks"} & tree_text
             # The markers take the branch colours of their row.
             assert persistence_base["color"]["field"] == (
@@ -304,6 +324,32 @@ def test_metric_figure_composes_three_shared_scale_tree_pair_rows(
     assert spec["title"]["text"] == "Papkou graph"
     assert spec["config"]["axis"]["labelFontSize"] == 19
     assert spec["config"]["legend"]["labelFontSize"] == 19
+    # The titled twin carries no panel letters.
+    assert panel_letters_in(spec) == []
+
+    # The main render: no root title and no subtitle, letters A, B, C one per row on
+    # the tree panels; the rows, axes and legends are the twin's.
+    main = get_spec("published_tree_persistence_metrics").render_main(
+        {"comparison": payload, "manuscript_quantities": label_quantities()},
+        settings,
+        "vanilla",
+    ).to_dict()
+    assert "title" not in main
+    assert len(main["vconcat"]) == 3
+    assert all(len(row["hconcat"]) == 2 for row in main["vconcat"])
+    assert [panel_letters_in(row["hconcat"][0]) for row in main["vconcat"]] == [
+        ["A"], ["B"], ["C"],
+    ]
+    assert all(panel_letters_in(row["hconcat"][1]) == [] for row in main["vconcat"])
+    # The main render differs from the twin's config by the pinned y-axis title, where the
+    # panel letters (27 px, bold) start; the twin keeps Vega-Lite's own title placement.
+    assert main["config"] == {**spec["config"], "axisLeft": {"titleX": -64.0}}
+    assert "axisLeft" not in spec["config"]
+    letters = [mark for _, mark in panel_letter_marks_in(main)]
+    assert len(letters) == 3
+    assert all(mark["fontSize"] == 27 and mark["align"] == "left" for mark in letters)
+    assert all(mark["dx"] == pytest.approx(-64 - 0.95 * 19) for mark in letters)
+    assert "Papkou et al." not in str(main)
 
 
 def test_study_metric_scales_keep_singleton_and_small_ranges_valid():
@@ -352,7 +398,7 @@ def test_bluepurple_bins_are_the_colours_vega_draws_for_that_scheme(count):
 
     import vl_convert as vlc
 
-    from dubanevics2026topological.figures.study_tree_persistence_metrics import (
+    from dubanevics2026topological.figures.published_tree_persistence_metrics import (
         discrete_scheme_colors,
     )
 
@@ -383,7 +429,7 @@ def test_matplotlib_scheme_names_still_sample_first_to_last():
     from matplotlib import colormaps
     from matplotlib.colors import to_hex
 
-    from dubanevics2026topological.figures.study_tree_persistence_metrics import (
+    from dubanevics2026topological.figures.published_tree_persistence_metrics import (
         discrete_scheme_colors,
     )
 
@@ -392,8 +438,8 @@ def test_matplotlib_scheme_names_still_sample_first_to_last():
     assert colors[-1] == to_hex(colormaps["cividis"](1.0))
 
 
-def test_study_metric_count_colour_bar_has_the_shared_three_ticks() -> None:
-    """The 110 px count bar labels 1, 100 and 10,000 only (not 1,000 over 10,000)."""
+def test_study_metric_count_colour_bar_has_the_shared_ticks() -> None:
+    """The shared count bar labels 1, 100 and 10K on its widest range (the shared thinning rule)."""
     import tomllib
     from pathlib import Path
 
@@ -402,19 +448,26 @@ def test_study_metric_count_colour_bar_has_the_shared_three_ticks() -> None:
     config = tomllib.loads(
         (Path(__file__).resolve().parents[1] / "config/figures.toml").read_text("utf-8")
     )
-    figure = config["figures"]["study_tree_persistence_metrics"]
-    assert figure["colorbar_length"] == 110
-    assert figure["count_legend_ticks"] == [1, 100, 10000]
-    rendering = {
-        **config["rendering"],
-        **figure,
-        "legend_length": figure["colorbar_length"],
-    }
+    figure = config["figures"]["published_tree_persistence_metrics"]
+    assert "colorbar_length" not in figure
+    assert "count_legend_ticks" not in figure
+    rendering = {**config["rendering"], **figure}
     legend = horizontal_count_legend(rendering, (2.0, 20000.0))
     labels = {
         node["mark"]["text"]
         for node in legend.to_dict()["layer"]
         if node.get("mark", {}).get("type") == "text"
-        and node["mark"]["text"] in {"1", "10", "100", "1,000", "10,000"}
+        and node["mark"]["text"] in {"1", "10", "100", "1,000", "10,000", "1K", "10K"}
     }
-    assert labels == {"1", "100", "10,000"}
+    assert labels == {"1", "100", "10K"}
+
+
+def _walk_spec(node):
+    if isinstance(node, dict):
+        yield node
+        for value in node.values():
+            yield from _walk_spec(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _walk_spec(value)
+

@@ -20,6 +20,25 @@ font_size = 15
 heading_font_size = 18
 subtitle_font_size = 14
 legend_font_size = 15
+# Panel letters of the main-text figures (figures/_panel_letters.py): bold, upright,
+# uppercase, standing dy pixels above the top-left of the plotting area (negative: up).
+# Horizontally the letter is left-aligned with the y-axis title, the figure's far-left
+# edge: a main render pins that title panel_letter_axis_title_x pixels left of the plotting
+# area's left edge, and the letter starts at the title's left edge. panel_letter_dx is an
+# extra nudge on top (negative: left).
+panel_letter_font_size = 27
+panel_letter_font_weight = "bold"
+panel_letter_dx = 0
+panel_letter_dy = -4
+panel_letter_axis_title_x = -64
+# Main renders of Figures 8 and 9: the stop-codon entry of their legends (the titled twins
+# keep "Stop codon containing peaks"). Figure 8's diagram key draws the crimson triangle its
+# diagram marks stop peaks with; Figure 9's tree key draws the cross its tree marks them with.
+main_stop_codon_legend_label = "≥1 stop"
+# The variant footer (threshold, FDR method, retained-graph rule, bootstrap draws) that
+# Figures 8 and 9 carry at the foot of the image: main renders leave it out when false; the
+# titled twins keep it.
+main_render_footer = false
 tree_axis_title = "Fitness (WT = 0)"
 shared_tree_axis_title = "Fitness (at birth, WT = 0)"
 persistence_x_title = "Fitness at death"
@@ -50,10 +69,17 @@ persistence_grid = false
 panel_gap = 10
 
 # Logarithmic count scale: one colour whose opacity grows with the count (count one is the faintest, with no swatch of its own).
-branch_count_title = "Branch\nvertex count"
+# The colour bar prints the glossary term "Branch vertex count" as "Sequences" (bold). Its ticks follow one rule for every
+# tree (figures/_branch_count_style.py count_ticks_for): the set 1, 10, 100, 1K, 10K up to the figure's largest count, thinned
+# to every k-th value from 1 (smallest k whose neighbouring labels clear by 8 px). legend_length is the one bar length, the
+# shortest that still labels 1, 100 and 10K up to a largest count of 140,000 (minimum_count_bar_length: 88 px at 15 pt, labels 8 px apart; the full graph's largest count is 135K, and 62 px fell back to 1 and 1K there); the agreement
+# figure's density bar uses the same length, rule and format.
+branch_count_title = "Sequences"
+# The glossary term itself, as an axis title (exploratory branch decomposition).
+branch_count_axis_title = "Branch vertex count"
 fitness_tick_step = 0.1
 fitness_padding_fraction = 0.05
-legend_length = 110
+legend_length = 88
 colorbar_top_inset = 8
 count_color = "#000000"
 # Opacity at count one: clearly visible; the largest count is fully opaque (alpha_max 1.0).
@@ -117,8 +143,8 @@ stop_codon_tree_node_kinds = ["maximum", "minimum"]
 # Persistence diagram key: inside the diagram, bottom right, one entry per line;
 # persistence_legend_inset is the pixel gap to the right and bottom edges.
 persistence_legend_inset = 10
-# Font size of that key; the long stop label "Stop codon containing peaks" must fit.
-persistence_legend_font_size = 11
+# Font size of that key (14 on every diagram key); the long stop label must fit the diagram.
+persistence_legend_font_size = 14
 persistence_legend_line_gap = 4
 stop_codon_stroke_width = 0.5
 # Synonymous variants are green on the study biological figure (leaf branches and
@@ -137,13 +163,13 @@ synonymous_teal_light = "#a1dad2"
 synonymous_teal_dark = "#00362f"
 
 [figures.tree_comparison]
-annotation_legend_spacing = 190
+# The shared 420 x 250 tree (no override below); the one-line tree key (wild type, then
+# the stop entry with its count) is spaced for that width.
+annotation_legend_spacing = 120
 notebook = "notebooks/papkou2023_tree_comparison.py"
 histogram_bins = 200
 histogram_width = 140
 histogram_color = "#bdbdbd"
-count_legend_ticks = [1, 100, 10000]
-branch_count_title = "Branch\nvertex\ncount"
 # One horizontal bar inside the top tree panel, top right; its range is the union of
 # the plotted branch counts. The fraction is the bar's centre across the panel width;
 # the bar is nudged inward to stay inside.
@@ -159,8 +185,6 @@ threshold_label_font_size = 14
 threshold_label_padding = 8
 
 [figures.tree_comparison.tree]
-width = 520
-height = 250
 
 [figures.candidate_tree_histogram]
 annotation_legend_spacing = 190
@@ -169,8 +193,6 @@ colorbar_x_fraction = 0.9
 histogram_bins = 200
 histogram_width = 140
 histogram_color = "#bdbdbd"
-legend_length = 110
-count_legend_ticks = [1, 100, 10000]
 
 [figures.candidate_tree_histogram.tree]
 
@@ -181,8 +203,6 @@ colorbar_x_fraction = 0.9
 histogram_bins = 200
 histogram_width = 140
 histogram_color = "#bdbdbd"
-legend_length = 110
-count_legend_ticks = [1, 100, 10000]
 
 [figures.bootstrap_tree_histogram.tree]
 
@@ -193,8 +213,6 @@ colorbar_x_fraction = 0.9
 histogram_bins = 200
 histogram_width = 140
 histogram_color = "#bdbdbd"
-legend_length = 110
-count_legend_ticks = [1, 100, 10000]
 
 # Full-graph raw-fitness histogram with the leading saddle band's landmarks (no
 # notebook; opt-in until the `leading-saddle-band` stage has run). Each landmark has
@@ -225,7 +243,6 @@ y_title = "Count"
 # Opt-in: `build figures --figure full_join_tree`. One vanilla export.
 # The tree panel matches full_tree_persistence (count bar, fitness axis).
 colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
 band_color = "#9e9e9e"
 band_opacity = 0.35
 
@@ -250,15 +267,12 @@ colorbar_x_fraction = 0.9
 histogram_bins = 200
 histogram_width = 140
 histogram_color = "#bdbdbd"
-legend_length = 110
-count_legend_ticks = [1, 100, 10000]
 
 [figures.published_tree_histogram.tree]
 
 [figures.linked_tree_persistence]
 notebook = "notebooks/papkou2023_linked_tree_persistence.py"
 colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
 
 [figures.linked_tree_persistence.tree]
 
@@ -272,7 +286,6 @@ colorbar_x_fraction = 0.9
 # tree-histogram figures' 200, so the bars have the same width in fitness.
 histogram_bins = 200
 histogram_color = "#bdbdbd"
-count_legend_ticks = [1, 100, 10000]
 
 [figures.full_tree_persistence.tree]
 
@@ -294,13 +307,20 @@ histogram_width = 45
 # on the diagram, from the diagram's left edge and above the line.
 line_value_dx = 4
 line_value_dy = -3
-# The key straddles the dotted median rule on the right of the point cloud: peak and
-# valley just above it, synonymous and stop codon just below it, persistence_legend_rule_gap
-# px clear of it, right-aligned persistence_legend_inset_x px from the right edge (far
-# enough to clear the global-minimum point in the bottom-right corner), no backing box.
-# Its font size is median_label_font_size, the "Topographer threshold" caption's.
-persistence_legend_inset_x = 26
-persistence_legend_rule_gap = 6
+# The key straddles the dotted median rule on the right of the point cloud: peaks and
+# valley just above it, synonymous and stop just below it, so the rule passes through the
+# gap between the pairs. persistence_legend_rule_gap is the clear space (px) between the rule
+# and each pair's text box (14 pt text, half-height 7 px); the right edge sits
+# persistence_legend_inset_x px from the right edge, right of the data cloud. Its font size is
+# median_label_font_size, the "Topographer threshold" caption's.
+persistence_legend_inset_x = 3
+# The synonymous entry reads "syn." here only (every other figure keeps "synonymous").
+persistence_legend_synonymous_label = "syn."
+# Size the key's labels from Arial advances (the default 0.55 em per character overstates
+# them by about 12 percent, which left the block about 30 px short of the right edge), so the
+# widest line ends exactly persistence_legend_inset_x px from the panel's right edge.
+persistence_legend_text_width = "arial"
+persistence_legend_rule_gap = 5
 persistence_legend_line_gap = 2
 # The tree's "WT" label overhangs the tree's plot area on the left by about 25 px; Vega-Lite
 # would leave that as blank room between the histogram and the tree, so that seam is closed
@@ -351,29 +371,24 @@ diagonal_color = "#737373"
 diagonal_width = 1.0
 key_padding = 48
 
-[figures.study_tree_persistence_metrics]
-notebook = "notebooks/papkou2023_study_tree_persistence_metrics.py"
+[figures.published_tree_persistence_metrics]
+notebook = "notebooks/papkou2023_published_tree_persistence_metrics.py"
 colorbar_x_fraction = 0.9
-legend_length = 55
-# Same length as the other tree figures' count colour bar (legend_length = 110).
-colorbar_length = 110
-count_legend_ticks = [1, 100, 10000]
-inset_legend_font_size = 11
+inset_legend_font_size = 14
 font_size = 15
-branch_count_title = "Branch\nvertex\ncount"
 # Altair/Vega scheme for the discrete amino-acid Hamming bins (tree edges, persistence
 # points and colour bar): sampled by the figure the way Vega samples it.
 aa_hamming_color_scheme = "bluepurple"
 # Same four steps as figures.palette.HORTON_STRAHLER_COLORS (one orange ramp, light to dark).
 horton_strahler_colors = ["#f87f2c", "#e25508", "#b03903", "#7f2704"]
 
-[figures.study_tree_persistence_metrics.tree]
+[figures.published_tree_persistence_metrics.tree]
 
-[figures.study_tree_persistence_metrics.persistence]
+[figures.published_tree_persistence_metrics.persistence]
 point_size = 70
 
-[figures.study_tree_persistence_biology]
-notebook = "notebooks/papkou2023_study_tree_persistence_biology.py"
+[figures.published_tree_persistence_biology]
+notebook = "notebooks/papkou2023_published_tree_persistence_biology.py"
 font_size = 15
 biology_tree_color = "#b3b3b3"
 biology_persistence_color = "#737373"
@@ -382,9 +397,9 @@ synonymous_opacity = 1.0
 # Synonymous peak branches are drawn thicker than the tree edges (edge_width).
 synonymous_edge_width = 2.2
 
-[figures.study_tree_persistence_biology.tree]
+[figures.published_tree_persistence_biology.tree]
 
-[figures.study_tree_persistence_biology.persistence]
+[figures.published_tree_persistence_biology.persistence]
 point_size = 70
 # Stop and synonymous diagram markers. Both sizes are mark AREAS in px squared (the drawn
 # width goes as the square root): 160 is 2.3x the area of 70, about 1.5x the plain
@@ -402,7 +417,6 @@ outcome_legend_corner = "bottom-left"
 # The band-simplified tree (row 2) is coloured by branch vertex count with the shared
 # horizontal count colour bar inside its panel.
 colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
 biology_tree_color = "#b3b3b3"
 biology_persistence_color = "#737373"
 biology_persistence_opacity = 1.0
@@ -416,7 +430,7 @@ band_opacity = 0.3
 band_label_color = "#595959"
 band_label = "band: persistence ≤ threshold"
 band_label_font_size = 12
-dataset_label = "Papkou et al. (2023) · Topographer + FDR, bootstrapped"
+dataset_label = "Papkou et al. (2023) · Topographer-FDR, bootstrapped"
 legend_title = "Peak"
 # Outcome key inside the nominal tree, at the corner that holds the least of the
 # tree (top-right on a tie; filled mid-grey survives, filled black absorbed); the
@@ -427,6 +441,11 @@ outcome_legend_inset = 8
 outcome_legend_line_height = 21
 outcome_legend_marker_size = 70
 outcome_legend_clearance = 6
+# Main render: the "Wild type" key holds the bottom line of the tree's bottom-left corner
+# (its line is centred annotation_legend_bottom px above the panel's bottom edge); an
+# outcome key at that corner stacks above it, outcome_legend_wild_type_gap px clear.
+annotation_legend_bottom = 12
+outcome_legend_wild_type_gap = 6
 # The diagram shares the tree's fitness scale; label its y ticks too.
 persistence_y_tick_labels = true
 # Row titles and subtitles: str.format templates over the manuscript quantity
@@ -450,10 +469,25 @@ band_row_subtitle = [
 survives = "survives: persistence > threshold ({count})"
 absorbed = "absorbed: persistence ≤ threshold ({count})"
 
+# Shorter entry labels of the main render (no headings); the titled twin keeps the above.
+[figures.candidate_tree_bootstrap_biology.main_legend_labels]
+survives = "survives ({count})"
+absorbed = "absorbed ({count})"
+
 [figures.candidate_tree_bootstrap_biology.tree]
 
 [figures.candidate_tree_bootstrap_biology.persistence]
 point_size = 70
+
+# The same figure with the fitness histogram vertical at the left of each row's tree (the
+# full-graph figure's layout), unnumbered. It reads [figures.candidate_tree_bootstrap_biology]
+# and these keys add to it: the histogram owns each row's fitness axis (and panel letter), so
+# the diagram's y tick labels go; left_histogram_width is its plot-area width (px, the Count
+# axis) and left_histogram_gap the gap (px) between it and the tree (none: flush).
+[figures.candidate_tree_bootstrap_biology_left_histogram]
+persistence_y_tick_labels = false
+left_histogram_width = 45
+left_histogram_gap = 0
 
 # One figure: the real and flat bottleneck-distance histograms overlaid (250 x 100,
 # the two-entry legend centred at the top inside the panel) stacked over the nominal
@@ -495,6 +529,14 @@ axis_padding_fraction = 0.04
 histogram_width = 385
 histogram_height = 100
 panel_gap = 40
+# No variant footer on this figure (build/figures.py variant_figure_footer reads this key).
+variant_footer = false
+# The draw count sits directly under the legend (same template as the scan figures); the
+# dashed rule carries its band quantile beside the line, rule_label_y pixels from the top
+# of the histogram panel.
+draws_note_template = "{draws} bootstrap draws"
+rule_label_template = "{band_quantile} quantile"
+rule_label_y = 62
 
 # The panel size (the shared 420 x 250 tree size) and every font size (axis, tick
 # and note text 15, heading 18, subtitle 14) are those of
@@ -503,14 +545,14 @@ panel_gap = 40
 # characters, so it fits the panel and its axis.
 [figures.bootstrap_band_quantile_scan]
 title = "Nominal peaks surviving a persistence threshold"
-dataset_label = "Papkou 2023 Topographer + FDR landscape"
+dataset_label = "Papkou 2023 Topographer-FDR landscape"
 x_axis_title = "Persistence threshold (fitness units)"
 y_axis_title = "Peaks with persistence > threshold"
-top_axis_title = "Band quantile at its bootstrapped threshold"
+top_axis_title = "Band quantile"
 # Marker and subtitle templates fill the manuscript quantity registry's display text
 # as is: {draws}, {seed}, {threshold}, {band_quantile}, {count} (surviving peaks),
 # {total} (nominal peaks), {threshold_min}, {threshold_max}.
-marker_label_template = "{band_quantile} quantile: {threshold}, {count} peaks"
+marker_label_template = "{threshold}, {count} peaks"
 subtitle_wrap = 72
 subtitle_templates = [
     "{dataset}; {draws} bootstrap draws, seed {seed}",
@@ -519,7 +561,16 @@ subtitle_templates = [
     "shaded: the smallest threshold the bootstrap can produce ({threshold_min}, band quantile 0) to the largest ({threshold_max}, band quantile 1)",
     "A peak survives when its persistence is strictly above the threshold.",
 ]
-top_axis_quantiles = [0.0, 0.05, 0.95, 0.99]
+# The band-quantile axis above the plot: one rule from the smallest to the largest threshold
+# the bootstrap can produce, with a tick at the threshold of each band quantile listed here
+# (the word "band_quantile" is the configured band quantile, so its tick sits on the dashed
+# marker; 0 and 1 are the two ends of the shaded interval).
+top_axis_quantiles = [0.0, 0.5, "band_quantile", 1.0]
+top_axis_gap = 6
+# The number of bootstrap draws, in the top-right corner of the plot (omitted when the scan's
+# provenance records none). In the grid it is printed on every panel.
+draws_note_template = "{draws} bootstrap draws"
+draws_note_font_size = 12
 line_color = "#111111"
 line_width = 1.4
 rule_color = "#111111"
@@ -528,13 +579,14 @@ rule_width = 1.0
 tau_axis_max = 1.5
 shade_color = "#9e9e9e"
 shade_opacity = 0.25
-# Ticks on the shading's top edge (pixels); the axis title and labels above them
-# are part of the chart, so title_offset is only the gap to the subtitle.
+# Ticks of the band-quantile axis (pixels); the axis, its labels and its title stand in a
+# strip above the plot, and the figure heading is moved up by the strip's height, so
+# title_offset is only the gap to the subtitle.
 top_tick_length = 5
 top_tick_width = 1
 title_offset = 10
 
-# Supplementary S7: the same survival chart in each cell. A 2x2: the Papkou graph (left) and the
+# Supplementary S5: the same survival chart in each cell. A 2x2: the Papkou graph (left) and the
 # Topographer graph (right), without FDR on the top row and with BY q = 0.05 below. Panel size and fonts fall
 # through to [rendering] unless set here.
 # Square panels (panel_size, as peak_uncertainty), the x scale shared at
@@ -543,15 +595,17 @@ title_offset = 10
 panel_size = 300
 grid = false
 tau_axis_max = 1.5
+# Gap between a panel title and the band-quantile axis above its plot (pixels).
+panel_title_offset = 4
 title = "Nominal peaks surviving a persistence threshold"
-marker_label_template = "{band_quantile} quantile: {threshold}, {count} peaks"
+marker_label_template = "{threshold}, {count} peaks"
 
 # Band-quantile scan of the live (10,000-draw) run: the one scan of the processed
 # reflected_by state. No other run is read or drawn.
 [figures.bootstrap_band_quantile_scan_seeds]
 # Panel size and font sizes are those of linked_tree_persistence ([rendering]).
 title = "Band-quantile scan of the bootstrap run"
-dataset_label = "Papkou 2023 Topographer + FDR landscape"
+dataset_label = "Papkou 2023 Topographer-FDR landscape"
 x_axis_title = "Band quantile"
 y_axis_title = "Peaks with persistence > threshold"
 # The run's legend and marker templates fill the manuscript quantity registry's
@@ -606,6 +660,11 @@ tree_y_axis_extent = 60
 notebook = "notebooks/papkou2023_peak_uncertainty.py"
 panel_size = 300
 panel_gap = 30
+# Main render (Figure 6) only; the titled twin keeps its subtitles. The count lines under
+# each panel's header (peaks, functional, uncertain, non-functional, largest component):
+# true brings them back with one line. Without them the two rows stand main_row_gap px apart.
+main_render_panel_counts = false
+main_row_gap = 24
 # Shared axes for all four panels. Fitness matches the file-level fitness_domain.
 fitness_domain = [-1.2, 1.4]
 standard_error_domain = [-0.006, 0.126]
@@ -620,22 +679,44 @@ standard_error_tick_step = 0.04
 fitness_padding_fraction = 0.05
 standard_error_title = "Pooled fitness SE"
 fitness_axis_title = "Fitness (WT = 0)"
+# All sequences are a grey hexagon density behind the peaks (figures/_hexbin.py): hexbin_bins
+# hexagons across the panel, a logarithmic count scale from one sequence (light grey) to the
+# busiest hexagon of the four panels (dark grey; the Papkou agreement figure's bin colours).
+# The point-cloud keys below serve fitness_pooled_se_pair, which takes this table's style.
+hexbin_bins = 70
 sequence_point_size = 12
 sequence_color = "#bdbdbd"
 sequence_opacity = 0.65
 peak_point_size = 112
 peak_color = "#111111"
-peak_opacity = 1.0
-# One legend, inside the top-right panel (Topographer graph, no FDR), upper right.
-# Peak above Not peak above Wild type. Each glyph repeats its plotted mark.
-# Right-aligned legend_padding pixels from the panel's top and right edges. Its font
-# size is the panel title's (heading_font_size). Label widths are label length times
-# that size times legend_char_width.
+# Peak markers take the persistence diagrams' opacity (rendering stop_codon_tree_opacity) and the
+# stop cross has the triangle's area with the diagrams' stroke (stop_codon_stroke_width) scaled by
+# the linear size ratio: no figure-specific cross keys.
+# One legend, a single horizontal row centred under the whole grid (it takes no panel
+# width): the horizontal colour bar (bold title "Sequences", a density_bar_length x
+# density_bar_height px gradient density_bar_title_gap px right of the title, tick labels 1, 10,
+# 100 under it, 1000 only if a hexagon reaches it), then Wild type repeating its plotted star,
+# legend_item_gap px apart, a legend_marker_gap glyph-to-label gap, legend_row_gap_below px under the grid.
+# Its font size is the panel title's (heading_font_size). Label widths are label length
+# times that size times legend_char_width. The row is centred on the two plots, their gap
+# and the right column's own y-axis strip between them (legend_axis_strip px, estimated;
+# the strip left of the first plot is outside the row's origin). Every panel carries a key in
+# its top-right corner, legend_padding px from its edges, in the persistence diagrams' key style
+# (persistence_legend_font_size and persistence_legend_line_gap of [rendering]): peaks (n),
+# synonymous (n), >=1 stop (n) (key glyphs triangle, circle, cross; the circle is the persistence key's, the plotted
+# synonymous mark is a teal triangle). Peaks keep peak_color as
+# triangles; synonymous peaks are synonymous_teal triangles; a peak with a stop codon gets the
+# persistence diagrams' cross (the stop_codon_* keys of [rendering]) over its own marker.
 title_offset = 10
 legend_padding = 8
 legend_char_width = 0.6
 legend_marker_gap = 10
-legend_row_gap = 2
+legend_item_gap = 28
+legend_row_gap_below = 12
+legend_axis_strip = 84
+density_bar_length = 140
+density_bar_height = 10
+density_bar_title_gap = 12
 # The functional threshold: a dashed, unlabelled rule styled by `threshold_*`
 # (repo-wide: threshold = dashed; the value is in the panel subtitle).
 threshold_color = "#555555"
@@ -645,16 +726,17 @@ axis_label_padding = 4
 axis_title_padding = 8
 grid = false
 row_gap = 18
-# Row titles of the 2×2: Papkou graph above Topographer graph. Columns are Nominal
-# and BY q = 0.05, taken from each panel's saved diagnostics (not from this list).
-row_labels = ["Papkou graph", "Topographer graph"]
+# Main render: column headers (Papkou graph, Topographer graph) come from
+# labels.py, and the row labels (No FDR, FDR (BY, q = ...)) from each panel's
+# saved diagnostics. The row label stands left of the y axis, `row_label_offset` pixels
+# left of the plotting area (rotated, centred on the panel).
+row_label_offset = 90
 
 [figures.bootstrap_codon_entropy]
 # Band-smoothed tree from the bootstrap checkpoint (ADR 0008, step 2); no notebook.
 # Row 1: the simplified Candidate tree. Row 2: the KEM, TCL and all-codon sweeps side by
 # side, sharing position and fitness axes and one colour bar. Both rows are
-# figure_width (plot area, px), kept equal to [figures.tree_comparison.tree] width: the
-# figure is as wide as the tree figure.
+# figure_width (plot area, px), wider than the shared tree (the sweeps need the room).
 layout = [["candidate_tree"], ["kem_entropy", "tcl_entropy", "core_entropy"]]
 figure_width = 520
 tree_width = 520
@@ -667,6 +749,16 @@ kem_color = "#56b4e9"
 tcl_color = "#e7298a"
 highlight_edge_width = 3.0
 sweep_tie_width = 4
+# Main render (Figure 9) only: each sweep heading (KEM branch, TCL branch, All branches)
+# stands left-aligned with its coloured bar, its baseline sweep_heading_baseline px from the
+# sweep's top edge (negative: above). The panel letters B, C, D are top-aligned with the
+# heading: B, C and D each stand sweep_letter_gap px left of their own heading (B in the
+# first sweep's fitness-axis strip, C and D in the gutter between the heat maps, which
+# main_panel_gap widens (panel_gap elsewhere) to hold them); the sweeps narrow to keep
+# the figure's width.
+sweep_heading_baseline = -7
+sweep_letter_gap = 4
+main_panel_gap = 30
 saddle_marker_size = 90
 peak_label_offset = 9
 # The saddle genotype stands saddle_label_offset px left of the diamond and
@@ -680,7 +772,7 @@ entropy_legend_width = 56
 entropy_legend_bar_width = 12
 # The vertical bar is this fraction of the heat-map height, top-aligned under its title.
 entropy_legend_bar_fraction = 0.5
-candidate_title = "Topographer + FDR, bootstrapped"
+candidate_title = "Topographer-FDR, bootstrapped"
 fitness_tick_format = ".1f"
 tree_edge_width = 1.2
 ridge_context_padding_fraction = 0.08
@@ -703,8 +795,10 @@ ridge_labels = ["KEM branch", "TCL branch"]
 # drawn at full opacity and every other branch at this opacity, colour unchanged; the
 # entropy heat map and its colour bar stay fully opaque.
 dimmed_branch_opacity = 0.25
-colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
+# The count colour bar stands against the tree panel's right edge (its right edge flush
+# with the panel's) and its top edge on the panel's top, in the empty upper-right area.
+colorbar_x_fraction = 1.0
+colorbar_top_inset = 0
 
 [figures.published_leaf_persistence]
 # Persistence diagram of the unsimplified split tree of the Published graph, one marker per
@@ -1016,7 +1110,7 @@ legend_offset = 6
 legend_padding = 4
 
 [figures.graph_tree_persistence]
-# Pixel inset of the peak/valley/saddle key from the graph panel's top right corner.
+# Pixel inset of the peak/saddle/valley key from the graph panel's top right corner.
 legend_inset = 8
 panel_width = 220
 panel_height = 190
@@ -1075,8 +1169,6 @@ stage_titles = [
 ]
 row_label_width = 24
 heading_height = 25
-persistence_dead_color = "#595959"
-persistence_marker_size = 90
 persistence_diagonal_width = 0.8
 row_gap = 16
 # Font sizes (pt): stage headings and row titles 20; every axis title and tick label
@@ -1103,7 +1195,7 @@ fitness_bins = 60
 # every figure's dependency record: editing it never re-renders a publication
 # figure. Only the notebook and figures/branch_decomposition_charts.py read it.
 # Sizes are layout pixels. The fitness and vertex-count axis titles are
-# [rendering] tree_axis_title and branch_count_title.
+# [rendering] tree_axis_title and branch_count_axis_title.
 [exploratory.branch_decomposition]
 # Each order gets one row of two panels of this size: fitness of its sequences
 # beside the vertex counts of its branches (tree edges).
@@ -1181,8 +1273,18 @@ percent_decimals = 2
 [story_views]
 nominal_trees = ["full", "published", "reflected", "published_by", "reflected_by"]
 band_trees = ["published_by_band", "reflected_by_band"]
+# Nominal trees whose one-row combined file (tree_persistence_combined) has a main render
+# with no heading at all (Figure 4); its titled twin keeps today's heading.
+main_render_trees = ["published"]
+# Whether that main render keeps the marginal fitness histogram above the diagram
+# (Figure 4 draws the tree and the diagram only); the titled twin always keeps it.
+main_render_histogram = false
+# Nominal trees that also get the combined file with the fitness histogram vertical on the
+# left of the tree (the full-graph figure's layout): tree_persistence_combined_left_histogram,
+# unnumbered. Papkou nominal (thr=published, fdr=none) and Papkou-FDR (fdr=by_q=0.05).
+left_histogram_trees = ["published", "published_by"]
 
-# Supplementary S14 reads the Full and Papkou landscapes' vertices.
+# Supplementary S4 reads the Full and Papkou landscapes' vertices.
 [story_views.graph_codon_entropy]
 full = "full"
 published = "published"
@@ -1203,12 +1305,15 @@ histogram_bins = 200
 histogram_height = 70
 histogram_color = "#bdbdbd"
 colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
 panel_gap = 10
 annotation_legend_spacing = 190
 
 # The one-row tree_persistence_combined file names its histogram axis like full_tree_persistence.
 encoded_histogram_y_title = "Count"
+# The left-histogram variants (tree_persistence_combined_left_histogram): the vertical histogram's
+# plot-area width (px, its Count axis) and the gap (px) between it and the tree (none: flush).
+left_histogram_width = 45
+left_histogram_gap = 0
 
 [d10.tree_persistence.tree]
 
@@ -1224,10 +1329,8 @@ colorbar_x_fraction = 0.9
 # space above its tree, centred colorbar_x_fraction of the way across that panel.
 # Every panel's fitness axis has this fixed width (px), so plot areas align across panels.
 tree_y_axis_extent = 60
-count_legend_ticks = [1, 100, 10000]
 panel_gap = 10
 comparison_panel_gap = 16
-legend_length = 110
 threshold_color = "#555555"
 threshold_width = 1.2
 threshold_dash = [5, 4]
@@ -1256,7 +1359,6 @@ histogram_bins = 40
 histogram_height = 70
 histogram_color = "#bdbdbd"
 colorbar_x_fraction = 0.9
-count_legend_ticks = [1, 100, 10000]
 annotation_legend_spacing = 190
 absorbed_color = "#111111"
 band_label = "bootstrap band (2c)"
@@ -1331,6 +1433,63 @@ axis_label_padding = 4
 axis_title_padding = 8
 grid = false
 
+# Supplementary S16: one panel per amino-acid position (x the stop codon, y fitness, one shared y axis on
+# the left panel; its ticks are the outward-rounded data minimum, 0 and maximum with fitness_padding_fraction
+# padding, as on the other fitness axes, plus the Papkou threshold as a tick of its own). Panel size, fonts and axis styling follow [figures.peak_uncertainty].
+# Each codon: a jittered strip
+# (jitter_width in x units, seeded: display only; a beeswarm is not feasible at about 3,700
+# points per group), the median as a tick (median_width px, median_half_width in x units) and the peaks as black triangles.
+# Brackets above the groups sit in pixels over the plot: bracket_level_gap between the two
+# levels, bracket_tick the end ticks, bracket_font_size the p-values, bracket_title_clearance
+# the space between the upper p-value line and the panel title (Vega measures a title offset from the
+# drawn bracket text, so it is only that space). Under the panels: one legend row
+# (Peak triangle, dashed published threshold; legend_* keys as in peak_uncertainty) and a footer line
+# naming the test (footer_font_size, footer_color).
+[figures.stop_codon_fitness_by_position]
+panel_size = 300
+panel_gap = 50
+# Amino-acid position of the first of the landscape's three mutated codons (residues 26, 27, 28):
+# the panel headers read "AA position 26", "AA position 27", "AA position 28".
+first_amino_acid_position = 26
+jitter_width = 0.3
+jitter_seed = 20260101
+strip_point_size = 6
+# Swarm dots are the stop-codon crimson (rendering stop_codon_color) at strip_opacity; the peaks
+# are filled triangles in the same crimson at the persistence diagrams' opacity (rendering
+# stop_codon_tree_opacity) with no outline, over the dots.
+strip_opacity = 0.3
+peak_point_size = 60
+bracket_level_gap = 24
+bracket_tick = 6
+bracket_inset = 0.04
+bracket_font_size = 12
+bracket_title_clearance = 7
+label_line_height = 18
+# The figure carries no title; the footer holds the explanation.
+
+# Supplementary S17 (stop_codon_fitness_grid): a 3 x 3 grid, rows the stop codon (TGA, TAG, TAA),
+# columns the amino-acid position, pooled fitness SE against fitness on Figure 6's axes and
+# ticks (peak_uncertainty: fitness_domain, standard_error_domain, tick steps, fonts). Behind:
+# the grey hexagon density of all sequences (hexbin_bins; density_bar_* style the "Sequences"
+# colour bar of the legend line under the grid). In front: the sequences with that stop codon
+# at that position as crimson circles (stop_codon_color, grid_point_opacity), their peaks as
+# the crimson triangles of S16 (stop_codon_tree_opacity, no outline), the
+# wild-type star and the dashed Papkou threshold. The in-panel key sits top right.
+[figures.stop_codon_fitness_grid]
+panel_size = 260
+panel_gap = 20
+row_gap = 20
+first_amino_acid_position = 26
+hexbin_bins = 60
+grid_point_size = 14
+grid_point_opacity = 0.3
+peak_point_size = 60
+persistence_legend_font_size = 13
+legend_padding = 8
+title_offset = 10
+title_inner_extra = 6
+row_label_offset = 90
+
 # Opt-in peak_pair_matrices: appearance only. The values come from the
 # peak-pair-distances stage. label_mode picks the tick text: "amino_acid" (default),
 # "dna" or "both"; stop codons print as %, ^, & and colliding labels stay as they are.
@@ -1369,25 +1528,69 @@ title = "Hamming distance against fitness distance"
 subtitle = "One point per peak pair; raw fitness"
 
 # Opt-in peak_pair_direct_via_saddle_scatter: appearance only. Square panels
-# (panel_size px); Hamming markers are a fixed size (marker_size, px^2), coloured by pair
-# count on a log grey scale (count_grey_low = 1 pair to count_grey_high = most); a thin
-# grey outline keeps light cells visible on white; fitness points are filled circles
-# at fitness_opacity; dash is the diagonal's dash pattern.
+# (panel_size px). A Hamming cell is one square (square_color, square_opacity) whose
+# area (px^2) is linear in the cell's pair count: square_size_range[0] at 0 pairs,
+# square_size_range[1] at the largest cell count of either panel (one scale for both);
+# the size legend names the counts 1, 10 and 100 (those not above the largest cell). Fitness pairs
+# are filled mid-grey circles (fitness_color, no outline, at fitness_opacity). dash is the diagonal's dash pattern.
 [figures.peak_pair_direct_via_saddle_scatter]
 panel_size = 300
 panel_gap = 40
-marker_size = 90
-count_grey_low = "#d9d9d9"
-count_grey_high = "#1a1a1a"
-circle_stroke = "#737373"
-circle_stroke_width = 0.5
+square_size_range = [0, 1000]
+square_color = "#595959"
+square_opacity = 1.0
 point_size = 40
-fitness_opacity = 0.5
-point_color = "#252525"
+fitness_opacity = 0.4
+fitness_color = "#777777"
 diagonal_color = "#737373"
 dash = [6, 4]
 title = "Direct against via-saddle distance"
 subtitle = "Dashed line: via saddle equals direct; raw fitness"
+
+# Supplementary S15 (peak_pair_distances_combined): appearance only. Three rows of three
+# panels, top to bottom: the three heat maps of peak_pair_matrices (sub-table matrices),
+# the direct-against-via-saddle panels of peak_pair_direct_via_saddle_scatter (sub-table
+# direct_via_saddle) and, under each of those, a histogram of via saddle minus direct for
+# that quantity (the same sub-table: histogram_bins fitness bins, histogram_height px,
+# histogram_color bars, histogram_bar_inset the gap between integer bars in data units).
+# The keys here are shared (merged over [rendering]); the sub-tables hold the keys each part
+# reads, with the meanings given at the opt-in tables. The plots of rows 2 and 3 are as wide
+# as a heat map (matrices.cell_size times the number of peaks), so panel_size of the
+# sub-table is not read here. row_gap is the vertical gap between the rows; axis_min_extent
+# is the minimum width (px) of every row's left axis, so the three rows' plot areas start at
+# one x.
+[figures.peak_pair_distances_combined]
+panel_gap = 40
+row_gap = 40
+axis_min_extent = 70
+title = "Peak-pair distances"
+subtitle = "Peak-by-peak matrices, direct against via-saddle distance and their difference; raw fitness"
+
+[figures.peak_pair_distances_combined.matrices]
+label_mode = "amino_acid"
+cell_size = 14
+tick_label_font_size = 9
+hamming_scheme = "viridis"
+fitness_scheme = "magma"
+hamming_difference_scheme = "oranges"
+fitness_difference_scheme = "teals"
+diagonal_color = "#bdbdbd"
+legend_columns = 7
+colorbar_length = 160
+
+[figures.peak_pair_distances_combined.direct_via_saddle]
+square_size_range = [0, 1000]
+square_color = "#595959"
+square_opacity = 1.0
+point_size = 40
+fitness_opacity = 0.4
+fitness_color = "#777777"
+diagonal_color = "#737373"
+dash = [6, 4]
+histogram_bins = 20
+histogram_height = 160
+histogram_color = "#9e9e9e"
+histogram_bar_inset = 0.04
 
 [figures.functional_counts_vs_q]
 panel_width = 420
@@ -1437,21 +1640,20 @@ height = 250
 published_color = "#000000"
 candidate_color = "#737373"
 
-# Historical ridge-entropy view. Supplementary S14 is graph_codon_entropy.
+# Historical ridge-entropy view. Supplementary S4 is graph_codon_entropy.
 [figures.ridge_entropy]
 registered = true
 
-# Registry table for figure id graph_codon_entropy (Supplementary S14). Drawing reads [d10.graph_codon_entropy].
+# Registry table for figure id graph_codon_entropy (Supplementary S4). Drawing reads [d10.graph_codon_entropy].
 [figures.graph_codon_entropy]
 registered = true
 
-# Supplementary S14: appearance only, merged over [rendering]. Cells outside a graph's fitness span are left blank.
+# Supplementary S4: appearance only, merged over [rendering]. Cells outside a graph's fitness span are left blank.
 [d10.graph_codon_entropy]
 heatmap_width = 220
 heatmap_height = 320
 panel_gap = 12
 panel_title_font_size = 14
-legend_length = 110
 fitness_padding_fraction = 0.02
 entropy_scheme = "viridis"
 position_axis_title = "Amino-acid position"
@@ -1459,13 +1661,12 @@ fitness_axis_title = "Raw fitness"
 fitness_tick_format = ".1f"
 entropy_title = ["Entropy", "(bits)"]
 
-# Historical ridge-entropy view (not Supplementary S14). Same appearance keys.
+# Historical ridge-entropy view (not Supplementary S4). Same appearance keys.
 [d10.ridge_entropy]
 heatmap_width = 220
 heatmap_height = 320
 panel_gap = 12
 panel_title_font_size = 14
-legend_length = 110
 fitness_padding_fraction = 0.02
 entropy_scheme = "viridis"
 position_axis_title = "Amino-acid position"

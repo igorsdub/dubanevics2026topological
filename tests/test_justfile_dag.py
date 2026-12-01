@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -103,8 +104,8 @@ def test_all_reaches_the_papkou_download_before_any_stage() -> None:
     order = _order(recipes, "compute")
     for earlier, later in (
         ("fetch-papkou2023", "make-raw"),
-        ("make-raw", "barseq-export"),
-        ("barseq-export", "sequence-growth-rates"),
+        ("make-raw", "barseqfit-export"),
+        ("barseqfit-export", "sequence-growth-rates"),
         ("sequence-growth-rates", "functional-classification"),
         ("functional-classification", "classification-probability-scans"),
         ("classification-probability-scans", "landscape-products"),
@@ -148,8 +149,12 @@ def test_the_stage_chain_has_every_stage_of_the_design() -> None:
 
 def test_the_manifest_is_written_after_the_collect_and_checked_before_rendering() -> None:
     recipes = _recipes()
-    assert recipes["processed-manifest"]["deps"] == ["processed-collect"]
-    assert any(line.endswith("processed write") for line in recipes["processed-manifest"]["body"])
+    # The collect is a body step, not a dependency: just runs a dependency once, so a dependency
+    # already run by `tables` would skip the collect of the registry and tables written after it.
+    body = recipes["processed-manifest"]["body"]
+    assert recipes["processed-manifest"]["deps"] == []
+    assert body[0].endswith("processed-collect")
+    assert body[-1].endswith("processed write")
     assert any(line.endswith("processed check") for line in recipes["check-manifest"]["body"])
     assert any(line.endswith("check-manifest") for line in recipes["fetch-data"]["body"])
 
@@ -168,10 +173,10 @@ def test_both_by_bootstraps_and_scans_are_stages() -> None:
 
 
 def test_barseq_export_runs_export_papkou_in_the_barseqfit_checkout() -> None:
-    body = " ".join(_recipes()["barseq-export"]["body"])
+    body = " ".join(_recipes()["barseqfit-export"]["body"])
     assert "just export-papkou" in body and "barseqfit" in body
     text = (ROOT / "justfile").read_text(encoding="utf-8")
-    assert "export PAPKOU2023_BARSEQ_EXPORT" in text
+    assert "export BARSEQFIT_EXPORT" in text
 
 
 @pytest.mark.parametrize("recipe", ["leaves-product", "landscape-products", "sequence-growth-rates"])
@@ -185,12 +190,12 @@ def test_dotenv_is_loaded_before_the_exports() -> None:
     export = next(i for i, line in enumerate(lines) if line.startswith("export "))
     assert load < export
     # the barseqfit folder is a fallback only, never a hard default over .env
-    assert 'env("PAPKOU2023_BARSEQ_EXPORT", "")' in "\n".join(lines)
+    assert 'env("BARSEQFIT_EXPORT", "")' in "\n".join(lines)
 
 
 def test_env_example_names_both_variables() -> None:
     text = (ROOT / ".env.example").read_text(encoding="utf-8")
-    assert "PAPKOU2023_BARSEQ_EXPORT=" in text and "PAPKOU2023RUGGED_DATA=" in text
+    assert "BARSEQFIT_EXPORT=" in text and "PAPKOU2023RUGGED_DATA=" in text
 
 
 def test_four_graph_comparisons_need_the_selection() -> None:
@@ -202,6 +207,86 @@ def test_a_variant_bootstrap_has_its_own_growth_rate_checkpoint_first() -> None:
     recipes = _recipes()
     assert "sequence-growth-rates-by" in recipes["bootstrap-smoothed-tree-by"]["deps"]
     body = " ".join(recipes["sequence-growth-rates-by"]["body"])
-    assert "FITNESSTREE_OUTPUT_ROOT=output/variants/{{variant}}" in body
-    assert "FITNESSTREE_ANALYSIS_VARIANT={{variant}}" in body
+    assert "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT=output/variants/{{variant}}" in body
+    assert "DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT={{variant}}" in body
     assert body.endswith("build sequence-growth-rates")
+
+
+def test_tables_collect_products_after_the_last_product_stage() -> None:
+    """The table recipes read data/processed/, so the collect runs after landscape-summary-product."""
+    recipes = _recipes()
+    deps = recipes["tables"]["deps"]
+    assert "processed-collect" in deps
+    assert deps.index("processed-collect") > deps.index("landscape-summary-product")
+    order = _order(recipes, "all")
+    assert order.index("landscape-summary-product") < order.index("tables")
+    assert order.index("tables") < order.index("processed-manifest") < order.index("figures")
+
+
+def _export_target(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **env: str) -> str:
+    """The BARSEQFIT_SCRATCH that ``just barseqfit-export`` hands to a stub barseqfit checkout."""
+    import shutil
+    import subprocess
+
+    if shutil.which("just") is None:
+        pytest.skip("just is not installed")
+    stub = tmp_path / "barseqfit"
+    stub.mkdir(exist_ok=True)
+    (stub / "justfile").write_text(
+        'export-papkou:\n    @printf "%s" "$BARSEQFIT_SCRATCH" > "$OUT"\n', encoding="utf-8"
+    )
+    out = tmp_path / "out.txt"
+    dotenv = tmp_path / "empty.env"  # not this checkout's own .env
+    dotenv.write_text("", encoding="utf-8")
+    for name in ("BARSEQFIT_EXPORT", "BARSEQFIT_SCRATCH", "BARSEQFIT", "PAPKOU2023_BARSEQ_EXPORT"):
+        monkeypatch.delenv(name, raising=False)
+    environment = {**os.environ, "BARSEQFIT": str(stub), "OUT": str(out), **env}
+    subprocess.run(
+        ["just", "--dotenv-path", str(dotenv), "--justfile", str(ROOT / "justfile"), "--working-directory", str(ROOT), "barseqfit-export"],
+        check=True,
+        env=environment,
+        capture_output=True,
+    )
+    return out.read_text(encoding="utf-8")
+
+
+def test_barseqfit_export_passes_the_folder_this_repo_reads(tmp_path, monkeypatch) -> None:
+    stub = str(tmp_path / "barseqfit")
+    assert _export_target(tmp_path, monkeypatch) == f"{stub}/.scratch/papkou2023"
+    assert _export_target(tmp_path, monkeypatch, BARSEQFIT_SCRATCH="/abs/s") == "/abs/s"
+    assert _export_target(tmp_path, monkeypatch, BARSEQFIT_EXPORT="/abs/exp") == "/abs/exp"
+    assert _export_target(tmp_path, monkeypatch, BARSEQFIT_EXPORT="rel/exp") == f"{ROOT}/rel/exp"
+    awkward = "/a b/$x'q`z"
+    assert _export_target(tmp_path, monkeypatch, BARSEQFIT_EXPORT=awkward) == awkward
+
+
+def test_the_justfile_guard_ignores_an_empty_retired_name(tmp_path, monkeypatch) -> None:
+    import shutil
+    import subprocess
+
+    if shutil.which("just") is None:
+        pytest.skip("just is not installed")
+    dotenv = tmp_path / "empty.env"
+    dotenv.write_text("", encoding="utf-8")
+    command = ["just", "--dotenv-path", str(dotenv), "--justfile", str(ROOT / "justfile"),
+               "--working-directory", str(ROOT), "--dry-run", "barseqfit-export"]
+    monkeypatch.setenv("PAPKOU2023_BARSEQ_EXPORT", "")
+    assert subprocess.run(command, capture_output=True).returncode == 0
+    monkeypatch.setenv("PAPKOU2023_BARSEQ_EXPORT", "/x")
+    assert subprocess.run(command, capture_output=True).returncode != 0
+
+
+def test_peak_pair_distances_is_a_compute_step_after_the_bootstraps() -> None:
+    recipes = _recipes()
+    order = _order(recipes, "compute")
+    assert "peak-pair-distances" in order
+    assert order.index("bootstrap-draws") < order.index("peak-pair-distances")
+    assert order.index("peak-pair-distances") < order.index("tables")
+    # collected by the same step as every other stage, then read by `figures` from data/processed
+    assert _order(recipes, "all").index("peak-pair-distances") < _order(recipes, "all").index(
+        "processed-manifest"
+    )
+    assert not _reaches(recipes, "figures", "peak-pair-distances")
+    # the standalone recipe stays: it runs no other recipe
+    assert recipes["peak-pair-distances"]["deps"] == []
+    assert any("build peak-pair-distances" in line for line in recipes["peak-pair-distances"]["body"])

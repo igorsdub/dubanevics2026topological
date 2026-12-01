@@ -120,18 +120,24 @@ def test_full_published_candidate_columns(tmp_path: Path) -> None:
         newline="", encoding="utf-8"
     ) as handle:
         reader = csv.DictReader(handle)
-        assert reader.fieldnames == ["Metric", "Full", "Papkou", "Topographer + FDR"]
+        assert reader.fieldnames == ["Metric", "Full", "Papkou", "Topographer-FDR"]
         rows = {row["Metric"]: row for row in reader}
-    assert rows["Number of nodes"]["Topographer + FDR"] == "103"
+    assert rows["Number of nodes"]["Topographer-FDR"] == "103"
     sidecar = json.loads(
         (tmp_path / "out" / "papkou2023_full_vs_published.json").read_text()
     )
-    assert sidecar["columns"][2]["source"] == "Median-reflected BY (nominal)"
+    assert sidecar["columns"][2]["source"] == "Topographer-FDR"
+    # The table JSON has no byte hash or product label; the untracked copy keeps them.
+    assert "sha256" not in json.dumps(sidecar) and "hash=" not in json.dumps(sidecar)
+    kept = json.loads(
+        (tmp_path / "out" / ".provenance" / "papkou2023_full_vs_published.json").read_text()
+    )
+    assert "table_identity_sha256" in kept
     assert rows["Valley count"] == {
-        "Metric": "Valley count", "Full": "", "Papkou": "", "Topographer + FDR": ""
+        "Metric": "Valley count", "Full": "", "Papkou": "", "Topographer-FDR": ""
     }
     assert "Papkou" in sidecar["valley_source"]["gaps"]
-    assert "Topographer + FDR" in sidecar["valley_source"]["gaps"]
+    assert "Topographer-FDR" in sidecar["valley_source"]["gaps"]
 
 
 def test_full_valley_source_and_lineage(tmp_path: Path) -> None:
@@ -150,7 +156,7 @@ def test_full_valley_source_and_lineage(tmp_path: Path) -> None:
         rows = {row["Metric"]: row for row in csv.DictReader(handle)}
     assert rows["Valley count"]["Full"] == "17"
     assert rows["Valley count"]["Papkou"] == ""
-    assert rows["Valley count"]["Topographer + FDR"] == ""
+    assert rows["Valley count"]["Topographer-FDR"] == ""
     sidecar = json.loads(
         (tmp_path / "out" / "papkou2023_full_vs_published.json").read_text()
     )

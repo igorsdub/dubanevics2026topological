@@ -12,7 +12,7 @@ import pytest
 from dubanevics2026topological import build
 from dubanevics2026topological.analysis import checkpoint
 from dubanevics2026topological.analysis.produce_or_load import Stage
-from dubanevics2026topological.provenance import upstream_identity
+from dubanevics2026topological.provenance import bootstrap_identity, upstream_identity
 
 
 def test_publish_exports_and_writes_record_under_the_lock(tmp_path, monkeypatch):
@@ -111,7 +111,7 @@ def _bootstrap(provenance):
 
 def test_bootstrap_exports_only_direct_band_tables(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "OUTPUT", tmp_path)
-    builder, result, _ = _bootstrap({"fingerprint": {"g": 1}, "artifacts": {}})
+    builder, result, _ = _bootstrap({"fingerprint": {"config": {"g": 1}}, "artifacts": {}})
     written = builder(result)
     assert sorted(path.name for path in written) == [
         "papkou2023_bootstrap_draw_stats.csv",
@@ -127,7 +127,7 @@ def test_bootstrap_refuses_stale_retired_exports(tmp_path, monkeypatch):
     tables.mkdir()
     stale = tables / "papkou2023_bootstrap_cores.csv"
     stale.write_text("historical evidence\n")
-    builder, result, _ = _bootstrap({"fingerprint": {"g": 1}, "artifacts": {}})
+    builder, result, _ = _bootstrap({"fingerprint": {"config": {"g": 1}}, "artifacts": {}})
     with pytest.raises(RuntimeError, match="Retired core-era bootstrap table"):
         builder(result)
     assert stale.read_text() == "historical evidence\n"
@@ -136,7 +136,7 @@ def test_bootstrap_refuses_stale_retired_exports(tmp_path, monkeypatch):
 @pytest.mark.parametrize("factory", [_tree_contrast, _growth, _bootstrap])
 def test_timestamp_only_upstream_change_reuses(factory, tmp_path, monkeypatch):
     monkeypatch.setattr(build, "OUTPUT", tmp_path)
-    base = {"fingerprint": {"g": 1}, "artifacts": {"x": "1"}}
+    base = {"fingerprint": {"config": {"g": 1}}, "artifacts": {"x": "1"}}
     builder, result, record_name = factory(
         {**base, "created_at": "2026-01-01T00:00:00+00:00"}
     )
@@ -180,9 +180,11 @@ def test_upstream_identity_rejects_provenance_missing_a_key(missing):
 
 def test_build_and_the_branch_decomposition_stage_share_one_upstream_identity():
     from dubanevics2026topological.analysis import branch_decomposition
+    from dubanevics2026topological.build import tables as build_tables
 
     assert build.upstream_identity is upstream_identity
-    assert branch_decomposition.upstream_identity is upstream_identity
+    assert branch_decomposition.bootstrap_identity is bootstrap_identity
+    assert build_tables.bootstrap_identity is bootstrap_identity
     assert not hasattr(build, "_upstream_identity")
 
 

@@ -130,10 +130,10 @@ def test_a_figure_build_writes_no_annotation_tables(
     empty_output: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     spec = SimpleNamespace(
-        figure_id="study_tree_persistence_biology",
+        figure_id="published_tree_persistence_biology",
         inputs=frozenset({"comparison"}),
         variants=("annotated",),
-        config_table="study_tree_persistence_biology",
+        config_table="published_tree_persistence_biology",
         notebook=None,
         default=True,
         multi=False,

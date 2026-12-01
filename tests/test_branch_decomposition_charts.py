@@ -171,13 +171,13 @@ def test_axis_titles_come_from_the_configuration(decomposition, settings):
     left, right = plain["vconcat"][0]["hconcat"]
     assert left["encoding"]["x"]["axis"]["title"] == rendering["tree_axis_title"]
     assert left["encoding"]["y"]["axis"]["title"] == "Sequences"
-    # The two-line legend title of [rendering] is one line on an axis.
+    # The axis keeps the glossary term; the colour-bar title prints "Sequences".
     assert right["encoding"]["x"]["axis"]["title"] == "Branch vertex count"
     assert right["encoding"]["y"]["axis"]["title"] == "Branches"
     other = tuned(
         settings,
         {"sequence_axis_title": "Seqs", "branch_axis_title": "Edges"},
-        {"tree_axis_title": "Fitness!", "branch_count_title": "Vertices\nper\nedge"},
+        {"tree_axis_title": "Fitness!", "branch_count_axis_title": "Vertices per edge"},
     )
     left, right = charts.order_histograms(
         decomposition.branches, decomposition.members, [1], other

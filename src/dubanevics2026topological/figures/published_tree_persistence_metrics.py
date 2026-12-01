@@ -23,6 +23,7 @@ from ._charts import (
     biology_axis_contract,
     compose_tree_layers,
     horizontal_count_legend,
+    _legend_entry_layers,
     horizontal_metric_legend,
     landscape_population_subtitle,
     overlay_colorbar,
@@ -30,11 +31,12 @@ from ._charts import (
     publication_scalar_scales,
     set_count_point_opacity,
     persistence_chart,
-    persistence_legend_layers,
     persistence_panel_size,
     wild_type_layers,
 )
-from .labels import graph_label
+from ._count_labels import count_label_text
+from ._panel_letters import panel_letters, pin_y_axis_title, with_panel_letter
+from ..labels import graph_label
 from .palette import (
     COUNT_BLACK,
     HORTON_STRAHLER_COLORS,
@@ -46,11 +48,16 @@ from .palette import (
 )
 
 
-def build_study_tree_persistence_metrics_figure(
-    analysis: dict[str, Any], settings: dict[str, Any]
+def build_published_tree_persistence_metrics_figure(
+    analysis: dict[str, Any], settings: dict[str, Any], *, headings: bool = True
 ) -> Any:
-    """Build the three vanilla tree/persistence metric rows for the published functional threshold."""
-    figure_id = "study_tree_persistence_metrics"
+    """Build the three vanilla tree/persistence metric rows for the published functional threshold.
+
+    ``headings=True`` (the titled twin) carries the root title and subtitle.
+    ``headings=False`` (the main render) has neither and puts the panel letters A, B, C
+    on the three tree panels, one per row.
+    """
+    figure_id = "published_tree_persistence_metrics"
     figure_settings = settings["figures"]["figures"][figure_id]
     rendering = {
         **settings["figures"].get("rendering", {}),
@@ -78,7 +85,8 @@ def build_study_tree_persistence_metrics_figure(
         ("horton_strahler_order", "Horton–Strahler order", "horton_strahler_order"),
     )
     rows = []
-    for metric, title, scale_name in row_specs:
+    letters = panel_letters(len(row_specs))
+    for (metric, title, scale_name), letter in zip(row_specs, letters, strict=True):
         pairs = study_metric_persistence_table(
             persistence_table, branch_table, metric=metric
         )
@@ -97,12 +105,9 @@ def build_study_tree_persistence_metrics_figure(
         )
         inset_rendering = {
             **rendering,
-            "legend_font_size": int(figure_settings.get("inset_legend_font_size", 11)),
+            "legend_font_size": int(figure_settings.get("inset_legend_font_size", 14)),
         }
-        legend_rendering = {
-            **inset_rendering,
-            "legend_length": int(figure_settings.get("colorbar_length", 150)),
-        }
+        legend_rendering = inset_rendering
         if metric == "branch_vertex_count":
             legend = horizontal_count_legend(
                 {
@@ -134,6 +139,8 @@ def build_study_tree_persistence_metrics_figure(
             top_inset=float(rendering.get("colorbar_top_inset", 8)),
             width=tree_panel_size(rendering, figure_settings)[0],
         )
+        if not headings:
+            tree = with_panel_letter(tree, letter, rendering)
         first_row = metric == "branch_vertex_count"
         if first_row:
             count_pairs = pairs.rename({"branch_vertex_count": "vertex_count"})
@@ -155,17 +162,31 @@ def build_study_tree_persistence_metrics_figure(
                 title=title,
                 scale=scale,
             )
-        # Only the first diagram is keyed: "peak", inside it, bottom right.
-        if first_row:
-            persistence = alt.layer(
-                persistence,
-                *persistence_legend_layers(
-                    *persistence_panel_size(figure_settings, rendering),
-                    rendering,
-                    stop_codon=False,
-                    peak_color=COUNT_BLACK,
-                ),
+        # Every diagram prints its peak total, bottom right; the Hamming row's key
+        # (one line per distance with its swatch and its number of leaves) stands above it.
+        key_lines: list[tuple[str | None, str, str | None]] = []
+        if metric == "aa_hamming":
+            observed = pairs[metric].value_counts()
+            counts_by_value = {
+                int(row[metric]): int(row["count"]) for row in observed.to_dicts()
+            }
+            key_lines.extend(
+                (
+                    "■",
+                    f"{value}: {count_label_text(counts_by_value.get(int(value), 0))}",
+                    str(color),
+                )
+                for value, color in zip(scale.categories, scale.colors, strict=True)
             )
+        key_lines.append((None, f"{count_label_text(pairs.height)} peaks", None))
+        persistence = alt.layer(
+            persistence,
+            *diagram_key_layers(
+                *persistence_panel_size(figure_settings, rendering),
+                rendering,
+                key_lines,
+            ),
+        )
         rows.append(
             alt.hconcat(
                 tree,
@@ -177,15 +198,16 @@ def build_study_tree_persistence_metrics_figure(
     chart = alt.vconcat(
         *rows, spacing=int(rendering.get("comparison_panel_gap", 16))
     ).resolve_scale(x="independent", y="independent", color="independent")
-    study_subtitle = landscape_population_subtitle(
-        analysis["manuscript_quantities"], "published"
-    )
-    chart = chart.properties(
-        title=alt.TitleParams(
-            text=graph_label("published"),
-            subtitle=study_subtitle,
+    if headings:
+        study_subtitle = landscape_population_subtitle(
+            analysis["manuscript_quantities"], "published"
         )
-    )
+        chart = chart.properties(
+            title=alt.TitleParams(
+                text=graph_label("published"),
+                subtitle=study_subtitle,
+            )
+        )
     chart = publication_scalar_scales(chart, study.scalar_domain, rendering)
     chart = (
         chart.configure(font=rendering.get("font_family", "Arial, Liberation Sans, Helvetica, sans-serif"))
@@ -206,7 +228,53 @@ def build_study_tree_persistence_metrics_figure(
         )
         .configure_view(strokeWidth=0)
     )
+    if not headings:
+        chart = pin_y_axis_title(chart, rendering)
     return chart
+
+
+def diagram_key_layers(
+    width: int,
+    height: int,
+    rendering: dict[str, Any],
+    lines: list[tuple[str | None, str, str | None]],
+) -> list[Any]:
+    """A right-aligned block of ``(glyph, label, colour)`` lines, bottom right of a diagram.
+
+    The last line stands ``persistence_legend_inset_y`` (default ``persistence_legend_inset``)
+    pixels above the bottom edge, the block's right edge ``persistence_legend_inset_x`` from
+    the right edge; lines are ``persistence_legend_font_size + persistence_legend_line_gap``
+    apart, the same style and font as the diagram key. A line without a glyph (the peak
+    total) is plain text on the block's label column.
+    """
+    font_size = int(
+        rendering.get("persistence_legend_font_size", rendering.get("legend_font_size", 15))
+    )
+    inset = int(rendering.get("persistence_legend_inset", 10))
+    inset_x = int(rendering.get("persistence_legend_inset_x", inset))
+    inset_y = int(rendering.get("persistence_legend_inset_y", inset))
+    line = font_size + int(rendering.get("persistence_legend_line_gap", 4))
+    glyph = 14
+    char_width = 0.55 * font_size
+    x0 = width - inset_x - glyph - max(
+        (math.ceil(char_width * len(label)) for _, label, _ in lines), default=0
+    )
+    layers: list[Any] = []
+    for index, (marker, label, color) in enumerate(lines):
+        y = height - inset_y - (len(lines) - 1 - index) * line
+        if marker is None:
+            layers.append(
+                alt.Chart(alt.Data(values=[{"v": label}])).mark_text(
+                    x=x0 + glyph,
+                    y=y,
+                    text=label,
+                    align="left",
+                    fontSize=font_size,
+                )
+            )
+        else:
+            layers.extend(_legend_entry_layers(marker, label, str(color), x0, y, font_size))
+    return layers
 
 
 def study_metric_scale(
@@ -374,7 +442,9 @@ def _study_metric_tree_chart(
         interactive=False,
         include_config=False,
     )
-    wild_type = wild_type_layers(analysis.trees["split"], rendering)
+    # The figure's first row carries the key with its wild-type entry, so no row writes
+    # "WT" beside the star.
+    wild_type = wild_type_layers(analysis.trees["split"], rendering, label=False)
     width, height = tree_panel_size(rendering, figure_settings)
     keys = (
         [annotation_legend(width, height, rendering, wild_type=True, stop_codon=False)]

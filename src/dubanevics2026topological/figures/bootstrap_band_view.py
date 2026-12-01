@@ -123,6 +123,8 @@ def _tree_panel(
         overlays=overlays,
         coloring=coloring,
         annotation_key=keyed,
+        # The figure's first tree is keyed (wild-type entry): no row writes "WT".
+        wild_type_label=False,
     )
     if coloring == "none" or not keyed:
         return tree, data

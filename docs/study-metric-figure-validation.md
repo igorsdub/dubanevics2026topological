@@ -1,6 +1,6 @@
 # Published-threshold metric figure validation
 
-> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "+ FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
+> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "-FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
 
 The manuscript metric figure uses the cached Papkou2023 published-threshold landscape
 at raw fitness `-0.507774`. Its saved stable-identity support products contain
@@ -18,7 +18,7 @@ overlays are included.
 ## Presentation contract
 
 Each row's colour bar sits inside its tree panel in the same horizontal style
-and position (`colorbar_x_fraction` 0.9), titled `Branch vertex count`,
+and position (`colorbar_x_fraction` 0.9), titled `Sequences`,
 `AA Hamming distance` and `Horton–Strahler order` above the bar; the
 persistence panels carry no legends. Amino-acid endpoint
 Hamming distance uses a continuous linear cividis palette over 0–3, with
@@ -56,7 +56,7 @@ rounded to `-0.283918`.
 
 - `ruff format --check .` reported 35 files already formatted; `ruff check .`
   passed; `pytest -q` passed all 56 tests.
-- `marimo check notebooks/study_tree_persistence_metrics.py` passed.
+- `marimo check notebooks/published_tree_persistence_metrics.py` passed.
 - `uv build` produced the source distribution and wheel. The default uv cache was
   inaccessible under the workspace sandbox, so the successful build used
   `UV_CACHE_DIR=/tmp/uv-cache-topographer-figure6`.
@@ -86,7 +86,7 @@ the outward-rounded data bounds for the current cached landscape.
 
 The full project gates passed after the refinement: all 60 pytest tests,
 `ruff check .`, `ruff format --check .` (35 files already formatted), and
-`marimo check notebooks/study_tree_persistence_metrics.py`. `uv build`
+`marimo check notebooks/published_tree_persistence_metrics.py`. `uv build`
 successfully produced the source distribution and wheel using
 `UV_CACHE_DIR=/tmp/uv-cache-topographer-figure6`.
 

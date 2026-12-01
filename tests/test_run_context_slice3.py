@@ -80,7 +80,7 @@ def test_contextless_paths_resolve_the_environment_at_call_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A change of the output-root variable after import is honoured: nothing is frozen."""
-    monkeypatch.setenv("FITNESSTREE_OUTPUT_ROOT", str(tmp_path / "late"))
+    monkeypatch.setenv("DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", str(tmp_path / "late"))
     analysis = tmp_path / "late" / "analysis"
     assert component_persistence.component_paths().pairs == (
         analysis / "component_pairs.parquet"

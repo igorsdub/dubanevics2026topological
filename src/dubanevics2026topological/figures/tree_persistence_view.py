@@ -40,9 +40,11 @@ from ._charts import (
     synonymous_leaf_edges,
     synonymous_leaf_segments,
     tree_chart,
+    draws_wild_type_star,
     wild_type_identities,
 )
 from ._top_histogram import top_histogram_bins, top_histogram_chart
+from .full_tree_persistence import _without_y_axes
 from .palette import (
     COUNT_BLACK,
     PEAK_GREY,
@@ -109,6 +111,9 @@ def build_tree_persistence_figure(
     stop_identities: set[str] | None = None,
     rendering_overrides: dict[str, Any] | None = None,
     layout: str = "combined",
+    histogram: bool = True,
+    wild_type_key_in_tree: bool = False,
+    left_histogram: bool = False,
 ) -> Any:
     """The ``tree_persistence`` figure in ``annotated`` or ``vanilla`` style.
 
@@ -124,9 +129,18 @@ def build_tree_persistence_figure(
     ``tree_persistence_combined``), ``"combined"``, one tree beside one diagram marking stop codons and synonymous
     leaves together (the slides' chart, and the extra named ``tree_persistence_combined``),
     or ``"rows"``, the layout of the Published graph's
-    ``study_tree_persistence_biology``: a row of stop-codon peaks and, below it, a
+    ``published_tree_persistence_biology``: a row of stop-codon peaks and, below it, a
     row of synonymous leaves, never both in one chart (the published default).
-    The marginal fitness histogram is drawn once, above the first row.
+    The marginal fitness histogram is drawn once, above the first row; ``histogram=False``
+    leaves it (and the tree's matching spacer) out, so the tree and diagram sit in one
+    plain row of the same sizes. ``wild_type_key_in_tree`` (the ``"encoded"`` layout) puts
+    the "★ Wild type" key under the tree, bottom-left, and leaves the wild type out of the
+    diagram's key, which then names only peaks, synonymous leaves and stop codons.
+    ``left_histogram`` turns the (first row's) histogram vertical and puts it leftmost,
+    histogram | tree | diagram, as the full-graph figure's vertical variant does
+    (``full_tree_persistence._vertical_histogram``): it owns the one fitness axis, the
+    tree draws none and the diagram has no histogram above it. It replaces the top
+    histogram, so ``histogram`` is not read.
 
     ``settings`` is the figures configuration (``settings["figures"]``); the
     view's own table is ``d10.tree_persistence``. ``title`` and ``subtitle`` are
@@ -168,8 +182,10 @@ def build_tree_persistence_figure(
             coloring=coloring,
             domain=domain,
             stop_identities=stop_identities,
-            marginal=index == 0,
+            marginal=index == 0 and histogram,
             encoded=encoded,
+            wild_type_key_in_tree=wild_type_key_in_tree,
+            left_histogram=left_histogram and index == 0,
         )
         if len(kinds) > 1 and title is not None:
             row = row.properties(title=leaf_row_title(kind, count_label_text(count)))
@@ -209,6 +225,8 @@ def tree_persistence_row(
     stop_identities: set[str] | None = None,
     marginal: bool = True,
     encoded: bool = False,
+    wild_type_key_in_tree: bool = False,
+    left_histogram: bool = False,
 ) -> tuple[Any, int]:
     """One tree beside its diagram, and the count of the leaves the row highlights.
 
@@ -225,6 +243,10 @@ def tree_persistence_row(
     branches are teal by vertex count, the diagram's synonymous peaks teal ▲ and every
     other peak grey ▲ (count fade), a stop codon a red cross on top of its marker, and
     the key reads ▲ peak, ● synonymous, × stop codon.
+
+    ``left_histogram`` draws the fitness histogram vertically at the left of the tree
+    (the full-graph figure's vertical histogram) in place of the marginal one above the
+    diagram; the tree then draws no fitness axis of its own.
     """
     plain = coloring == "none"
     if encoded:
@@ -267,18 +289,39 @@ def tree_persistence_row(
             )
         )
 
+    # With ``wild_type_key_in_tree`` the combined encoding's tree carries the wild-type key
+    # alone and the diagram's key leaves the wild type out.
+    tree_key = encoded and wild_type_key_in_tree
+    # The combined encoding has one key, in the diagram: the tree draws neither its own
+    # key nor the "WT" text beside the star, when the diagram's key names the wild type.
+    # The wild-type key under the tree is set in the diagram legend's font (and glyph) size.
+    tree_rendering = (
+        {
+            **rendering,
+            "annotation_legend_font_size": int(
+                rendering.get(
+                    "persistence_legend_font_size", rendering.get("legend_font_size", 15)
+                )
+            ),
+        }
+        if tree_key
+        else rendering
+    )
     tree = tree_chart(
         plot_data,
         tree_analysis,
         inputs.analysis,
         figure_settings,
-        rendering,
+        tree_rendering,
         branch_domain,
         linked=True,
         annotated=with_stops,
         overlays=synonymous_overlays,
         coloring=coloring,
         stop_identities=stop_identities,
+        annotation_key=not encoded or tree_key,
+        key_stop_codon=not tree_key,
+        wild_type_label=False if encoded else None,
     )
     if not plain:
         tree = overlay_count_colorbar(tree, figure_settings, rendering, branch_domain)
@@ -391,11 +434,21 @@ def tree_persistence_row(
         diagram_height,
         rendering,
         peak=with_stops or not with_synonymous,
-        wild_type=not wild_rows.is_empty(),
+        # The merged key names the wild type whenever the tree draws its star.
+        wild_type=(draws_wild_type_star(tree_analysis) and not tree_key)
+        if encoded
+        else not wild_rows.is_empty(),
         stop_codon=with_stops and bool(stop_peaks),
         synonymous=not synonymous_rows.is_empty(),
         peak_color=PEAK_GREY if encoded else COUNT_BLACK,
         encoded=encoded,
+        # The combined key counts the markers drawn: every peak, the synonymous
+        # leaves and the stop-codon peaks.
+        counts={
+            "peak": pairs.height,
+            "synonymous": synonymous_rows.height,
+            "stop_codon": len(stop_peaks - wild_type),
+        },
     )
     persistence = alt.layer(persistence, *stop_mask, *legend_layers)
     diagram = biology_axis_contract(
@@ -409,6 +462,35 @@ def tree_persistence_row(
         if with_synonymous and not with_stops
         else len(stop_peaks)
     )
+    if left_histogram:
+        # The histogram owns the figure's one fitness axis; tree and diagram share its
+        # scale through the explicit domain. Panels as in the full-graph vertical variant.
+        from .full_tree_persistence import _vertical_histogram
+
+        population = pl.DataFrame({"raw_fitness": inputs.fitness_values})
+        histogram_settings = {
+            **figure_settings,
+            "persistence": {
+                **figure_settings.get("persistence", {}),
+                "histogram_width": int(figure_settings.get("left_histogram_width", 45)),
+            },
+        }
+        vertical = _vertical_histogram(
+            population,
+            domain,
+            histogram_settings,
+            rendering,
+            median=float(population["raw_fitness"].median()),
+        )
+        left = alt.hconcat(
+            vertical,
+            _without_y_axes(tree),
+            spacing=int(figure_settings.get("left_histogram_gap", 0)),
+        ).resolve_scale(x="independent", color="independent")
+        row = alt.hconcat(left, diagram, spacing=gap).resolve_scale(
+            x="independent", color="independent"
+        )
+        return row, count
     if not marginal:
         row = alt.hconcat(tree, diagram, spacing=gap).resolve_scale(color="independent")
         return row, count

@@ -145,7 +145,8 @@ def _tree_histogram_figure(
     labels = (
         branch_count_labels(
             plot_data,
-            rendering,
+            # tree_chart's own key names the wild type, so the star has no "WT" text.
+            {**rendering, "wild_type_label": False},
             size=tree_panel_size(rendering, figure_settings),
             y_domain=fitness_domain,
             wild_type_source=tree_analysis,

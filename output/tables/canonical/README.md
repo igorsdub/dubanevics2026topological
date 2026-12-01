@@ -5,7 +5,7 @@ Stage exports and the manuscript table sources, unnumbered. The namer copies a s
 ## What
 | Stem | Manuscript |
 | --- | --- |
-| `graph_descriptive_statistics` | Table 1. Columns Full, Papkou, Topographer, Topographer + FDR (BY, q = 0.05). Rows: nodes, edges, % functional, mean degree (undirected), mean in/out degree (directed uphill). |
+| `graph_descriptive_statistics` | Table 1. Columns Full, Papkou, Topographer, Topographer-FDR (BY, q = 0.05). Rows: nodes, edges, % functional, mean degree (undirected), mean in/out degree (directed uphill). |
 | `candidate_band_comparison` | Table 2. Split tree of the BY q = 0.05 Topographer graph, and that tree after bootstrap-band simplification. |
 | `papkou2023_full_vs_published` | Supplementary S1, the former main Table 1 (landscape-summary slice). |
 | `papkou2023_candidate_corrections` | Supplementary S2, the former main Table 2 (landscape-summary slice). |

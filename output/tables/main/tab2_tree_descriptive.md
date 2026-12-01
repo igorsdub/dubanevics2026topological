@@ -1,4 +1,4 @@
-# Topographer + FDR split tree and its bootstrap-band tree
+# Topographer-FDR split tree and its bootstrap-band tree
 
 | Statistic | Split tree | Bootstrapped tree |
 | --- | --- | --- |
@@ -10,9 +10,9 @@
 | branch persistence: median / max | 0.0309480958089 / 2.51642274247 | 0.702358415265 / 2.51642274247 |
 | stop-codon genotypes on peaks | 11 | 5 |
 
-# Topographer + FDR split tree and its bootstrap-band tree
+# Topographer-FDR split tree and its bootstrap-band tree
 
-Manuscript Table 2. Variant `threshold=reflected_fdr=by_q=0.05`: the Topographer + FDR graph selected by Benjamini–Yekutieli at nominal q = 0.05 with the median-reflected cutoff. Column `split_tree` is that graph's nominal split tree. Column `band_simplified_tree` is the same tree after direct band simplification.
+Manuscript Table 2. Variant `threshold=reflected_fdr=by_q=0.05`: the Topographer-FDR graph selected by Benjamini–Yekutieli at nominal q = 0.05 with the median-reflected cutoff. Column `split_tree` is that graph's nominal split tree. Column `band_simplified_tree` is the same tree after direct band simplification.
 
 Band settings are those of the restored bootstrap checkpoint (`summary.json` `settings`), read by `load_cached_bootstrap_smoothed_tree`. This table does not draw. The values used are draws (n_replicates) = 10000, seed = 20261019, band quantile = 0.95. `config/analysis.toml` `[bootstrap_smoothed_tree]` carries the same triple when that file is unchanged. This table is manuscript Table 2.
 

@@ -1063,6 +1063,7 @@ def test_schema6_leaf_parent_matches_schema7_producer(tmp_path, monkeypatch, wit
         compute_scientific_hash,
         load,
     )
+    from dubanevics2026topological.results.lookup import LoadedProduct
 
     stage = tmp_path / "checkpoint"
     stage.mkdir()
@@ -1078,13 +1079,15 @@ def test_schema6_leaf_parent_matches_schema7_producer(tmp_path, monkeypatch, wit
         }
         for name in ("summary.json", "draw_stats.parquet")
     }
-    draw_source = SimpleNamespace(
+    # A real LoadedProduct: the attribute surface the pipeline passes in. It has no
+    # alias attribute, and its canonical label is what the lineage records.
+    draw_source = LoadedProduct(
         product_type="bootstrap",
         report=SimpleNamespace(status="full", byte_integrity=True),
         path=tmp_path,
-        legacy_alias="historical",
-        label="unused",
         manifest=SimpleNamespace(
+            run_fields={},
+            short_hash="a" * 8,
             scientific_identity={
                 "thr": "published",
                 "fdr": "by",
@@ -1108,6 +1111,7 @@ def test_schema6_leaf_parent_matches_schema7_producer(tmp_path, monkeypatch, wit
         else None
     )
     parent = direct_band_parent(draw_source, schema7, equivalence=note)
+    assert parent.lineage["source_label"] == draw_source.label
     assert (
         parent.lineage["draw_scientific_id_sha256"]
         == expected["draw"]["scientific_id_sha256"]
@@ -2512,7 +2516,7 @@ def test_table_export_writes_band_tables_and_a_sidecar(tmp_path, monkeypatch):
     result = SimpleNamespace(
         hills=hills,
         draw_stats=pl.DataFrame({"draw": list(range(40))}),
-        provenance={"fingerprint": {"generation": 1}, "artifacts": {}},
+        provenance={"fingerprint": {"config": {"generation": 1}}, "artifacts": {}},
     )
     monkeypatch.setattr(build, "OUTPUT", tmp_path)
     written = build.build_bootstrap_smoothed_tree_tables(result)
@@ -2556,7 +2560,7 @@ def test_table_export_writes_band_tables_and_a_sidecar(tmp_path, monkeypatch):
     assert recorded["created_at"] == sidecar["created_at"]
 
     # A new bootstrap checkpoint fingerprint changes the stage fingerprint.
-    result.provenance = {"fingerprint": {"generation": 2}, "artifacts": {}}
+    result.provenance = {"fingerprint": {"config": {"generation": 2}}, "artifacts": {}}
     build.build_bootstrap_smoothed_tree_tables(result)
     changed = json.loads(
         (tables / ".bootstrap-smoothed-tree-provenance.json").read_text()
@@ -2564,7 +2568,7 @@ def test_table_export_writes_band_tables_and_a_sidecar(tmp_path, monkeypatch):
     assert changed["fingerprint"] != sidecar["fingerprint"]
 
     # Same fingerprint but different artefact hashes is a different checkpoint.
-    result.provenance = {"fingerprint": {"generation": 2}, "artifacts": {"a": "1"}}
+    result.provenance = {"fingerprint": {"config": {"generation": 2}}, "artifacts": {"a": "1"}}
     build.build_bootstrap_smoothed_tree_tables(result)
     rehashed = json.loads(
         (tables / ".bootstrap-smoothed-tree-provenance.json").read_text()
@@ -2758,7 +2762,7 @@ def test_a_stamp_on_the_growth_record_changes_no_identity(tmp_path, monkeypatch)
     assert _published_state(tmp_path) == before
 
 
-# -- FITNESSTREE_N_JOBS ---------------------------------------------------------
+# -- DUBANEVICS2026TOPOLOGICAL_N_JOBS ---------------------------------------------------------
 
 
 @pytest.mark.parametrize("value", [None, "", "   "])
@@ -3005,6 +3009,21 @@ def test_a_by_run_publishes_its_draw_evidence_to_processed(tmp_path, monkeypatch
         )
     )
     assert found == [published / "checkpoint"]
+
+
+def test_a_restored_slot_is_byte_identical_to_the_slot_the_run_built(tmp_path, monkeypatch):
+    """The saved products hash the slot, so publish then restore must reproduce its bytes."""
+    settings, ready = _published_checkpoint(tmp_path, monkeypatch)
+    context = _by_context(tmp_path, "threshold=published_fdr=by_q=0.05")
+    names = (*module.ARTIFACTS, module.SLOT_RECORD)
+    built = {name: (module.cache_dir() / name).read_bytes() for name in names}
+    source = module._publish_processed(ready, settings, context) / "checkpoint"
+    shutil.rmtree(module.cache_dir())
+
+    module._restore_processed(source, context)
+
+    restored = {name: (module.cache_dir() / name).read_bytes() for name in names}
+    assert restored == built
 
 
 def test_a_point_estimate_run_publishes_no_bootstrap(tmp_path, monkeypatch):

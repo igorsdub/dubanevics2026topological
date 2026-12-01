@@ -96,8 +96,8 @@ def test_samples_start_as_circles_and_critical_shapes_activate_at_events(constru
     for event_name, shape in (
         ("left_peak", "triangle-up"),
         ("saddle", "diamond"),
-        # No valley markers: the global minimum keeps the plain circle.
-        ("global_minimum", "circle"),
+        # The global minimum is the valley, a triangle-down.
+        ("global_minimum", "triangle-down"),
     ):
         sample_id = ids[event_name]
         scalar = construction.sample_table.filter(
@@ -117,8 +117,10 @@ def test_samples_start_as_circles_and_critical_shapes_activate_at_events(constru
             _sample(at, sample_id)["display_event"] == _sample(at, sample_id)["event"]
         )
         assert _sample(after, sample_id)["shape"] == shape
-        assert "triangle-down" not in {sample["shape"] for sample in after.samples}
-        assert "triangle-down" not in {node["shape"] for node in after.tree_nodes}
+        if event_name == "global_minimum":
+            assert _tree_node(after, sample_id)["shape"] == "triangle-down"
+        else:
+            assert _tree_node(after, sample_id)["shape"] == shape
 
     # The maximum has scalar one, which is reserved as the unactivated sentinel.
     right_peak = ids["right_peak"]
@@ -252,7 +254,51 @@ def test_persistence_markers_use_tree_shapes(composition_spec):
     _, rows = _grid_rows(composition_spec)
     for cell in rows[2][1:]:
         _, _, filled = _persistence_layers(cell)
-        assert filled["mark"]["shape"] == "triangle-up"
+        assert filled["encoding"]["shape"]["field"] == "shape"
+        for row in _dataset_values(composition_spec, filled["data"]):
+            assert row["shape"] == "triangle-up"
+
+
+def test_minimum_is_a_valley_triangle_down_on_graph_and_tree(construction):
+    minimum = construction.critical_ids["global_minimum"]
+    data = build_graph_tree_persistence_panel_data(construction, 0.0, SETTINGS)
+    assert _sample(data, minimum)["shape"] == "triangle-down"
+    assert _tree_node(data, minimum)["shape"] == "triangle-down"
+    # Only the minimum is a valley; regular vertices stay circles.
+    assert [s["sample_id"] for s in data.samples if s["shape"] == "triangle-down"] == [
+        minimum
+    ]
+    assert [n["sample_id"] for n in data.tree_nodes if n["shape"] == "triangle-down"] == [
+        minimum
+    ]
+
+
+def test_persistence_points_appear_only_when_dead_and_copy_the_tree_peak_marker(
+    construction, composition_spec
+):
+    _, rows = _grid_rows(composition_spec)
+    counts = []
+    for tree_cell, cell, threshold in zip(
+        rows[1][1:], rows[2][1:], construction.thresholds[1:], strict=True
+    ):
+        _, _, filled = _persistence_layers(cell)
+        points = _dataset_values(composition_spec, filled["data"])
+        counts.append(len(points))
+        tree_nodes = {
+            node["sample_id"]: node
+            for node in _dataset_values(composition_spec, tree_cell["layer"][2]["data"])
+        }
+        for point in points:
+            peak = tree_nodes[point["sample_id"]]
+            assert (point["shape"], point["color"], point["size"]) == (
+                peak["shape"],
+                peak["color"],
+                peak["size"],
+            )
+            assert point["outline_color"] == peak["outline_color"]
+            assert point["size"] == 130  # tree_critical_node_size
+            assert point["color"] != palette.DARK_GREY
+    assert counts == [0, 0, 1, 2]
 
 
 def _dataset_values(spec, data):
@@ -380,13 +426,13 @@ def test_peak_saddle_legend_sits_in_the_scan_complete_graph_panel(
 ):
     _, rows = _grid_rows(composition_spec)
     graph_cells = rows[0][1:]
-    keys = ("peak", "valley", "saddle")  # "valley" must never be drawn
+    keys = ("peak", "valley", "saddle")
     legend_texts = [
         [m["text"] for m in _text_marks(cell) if m.get("text") in keys]
         for cell in graph_cells
     ]
     assert legend_texts[:3] == [[], [], []]
-    assert legend_texts[3] == ["peak", "saddle"]
+    assert sorted(legend_texts[3]) == ["peak", "saddle", "valley"]
     rightmost_x = max(
         m["x"] for m in _text_marks(graph_cells[3]) if "x" in m and "text" in m
     )
@@ -503,38 +549,23 @@ def test_persistence_panels_follow_the_four_stage_events(
             strict=True,
         )
     )
-    # Every peak is filled, the one appearing at a stage included. The global peak
-    # stays in the last column, where its pair is closed at the global minimum.
-    expected = [
-        {"right_peak"},
-        {"right_peak", "left_peak"},
-        {"right_peak", "left_peak"},
-        {"right_peak", "left_peak"},
-    ]
-    appearance = composition_settings["figures"]["figures"]["graph_tree_persistence"]
-    # The closed-peak colour is the shared dark grey of the palette module.
-    assert appearance["persistence_dead_color"] == palette.DARK_GREY
-    for cell, threshold, filled_names in zip(
-        rows[2][1:], construction.thresholds[1:], expected, strict=True
-    ):
+    # A point appears only once its pair is dead: none in the first two stages, the
+    # merged lower peak at the saddle, then the global peak closed at the minimum.
+    expected = [set(), set(), {"left_peak"}, {"right_peak", "left_peak"}]
+    for cell, filled_names in zip(rows[2][1:], expected, strict=True):
         _, _, filled_layer = _persistence_layers(cell)
         filled = _dataset_values(composition_spec, filled_layer["data"])
         assert {row["peak_name"] for row in filled} == filled_names
         assert len(filled) == len(filled_names)
-        assert all(row["x"] == threshold for row in filled if row["alive"])
-        assert all(row["y"] == row["birth"] for row in filled)
-        for row in filled:
-            if not row["alive"]:
-                assert row["color"] == appearance["persistence_dead_color"]
+        assert all(row["y"] == row["birth"] and row["x"] == row["death"] for row in filled)
         by_name = {row["peak_name"]: row for row in filled}
-        if "left_peak" in by_name and not by_name["left_peak"]["alive"]:
+        if "left_peak" in by_name:
             assert by_name["left_peak"]["x"] == pytest.approx(scalars["saddle"])
     final_filled = _dataset_values(
         composition_spec, _persistence_layers(rows[2][4])[2]["data"]
     )
     survivor = max(final_filled, key=lambda row: row["birth"])
     assert survivor["x"] == pytest.approx(scalars["global_minimum"])
-    assert survivor["alive"] is False
 
 
 def test_no_persistence_marker_is_hollow(construction, composition_spec):
@@ -548,16 +579,7 @@ def test_no_persistence_marker_is_hollow(construction, composition_spec):
     merge_filled = _dataset_values(
         composition_spec, _persistence_layers(rows[2][3])[2]["data"]
     )
-    assert {row["peak_name"] for row in merge_filled} == {"right_peak", "left_peak"}
-
-
-def test_persistence_markers_use_count_opacity(construction, composition_spec):
-    _, rows = _grid_rows(composition_spec)
-    _, _, filled_layer = _persistence_layers(rows[2][2])
-    for layer in (filled_layer,):
-        assert layer["encoding"]["opacity"]["field"] == "count_opacity"
-        assert layer["encoding"]["color"]["value"] == palette.INK_GREY
-        assert all(0 < row["count_opacity"] <= 1 for row in _dataset_values(composition_spec, layer["data"]))
+    assert {row["peak_name"] for row in merge_filled} == {"left_peak"}
 
 
 def test_filled_markers_are_outlined_in_a_darker_shade_of_their_own_fill(
@@ -583,12 +605,12 @@ def test_filled_markers_are_outlined_in_a_darker_shade_of_their_own_fill(
                         record["color"]
                     )
                     seen += 1
-    # Persistence points use the count opacity ramp independently of tree colours.
+    # Persistence points carry the outline of the tree peak they copy.
     for cell in rows[2][1:]:
         _, _, filled = _persistence_layers(cell)
-        assert filled["encoding"]["opacity"]["field"] == "count_opacity"
+        assert filled["encoding"]["stroke"]["field"] == "outline_color"
         for record in _dataset_values(composition_spec, filled["data"]):
-            assert 0 < record["count_opacity"] <= 1
+            assert _lightness(record["outline_color"]) < _lightness(record["color"])
             seen += 1
     assert seen
 

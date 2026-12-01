@@ -22,6 +22,7 @@ from dubanevics2026topological.build import FDR_POOLED_VARIANT, peak_panels
 from dubanevics2026topological.figures.bootstrap_four_graphs import PANEL_ORDER
 from dubanevics2026topological.figures.peak_uncertainty import PANEL_VARIANTS
 from dubanevics2026topological.results import MissingProductError, RunContext
+from dubanevics2026topological.results.processed import STATE_OF_VARIANT
 
 VARIANTS = tuple(PANEL_VARIANTS)
 
@@ -96,8 +97,8 @@ def test_the_existing_variant_gets_exactly_the_context_the_old_stage_built(
     # environment: the cluster's own (barseq export, chunk dir, N_JOBS) would otherwise
     # sit on one side only.
     for name in (
-        "FITNESSTREE_OUTPUT_ROOT", "OUTPUT", "FITNESSTREE_ANALYSIS_VARIANT",
-        "FITNESSTREE_BOOTSTRAP_CHUNK_DIR", "FITNESSTREE_N_JOBS", "PAPKOU2023_BARSEQ_EXPORT",
+        "DUBANEVICS2026TOPOLOGICAL_OUTPUT_ROOT", "OUTPUT", "DUBANEVICS2026TOPOLOGICAL_ANALYSIS_VARIANT",
+        "DUBANEVICS2026TOPOLOGICAL_BOOTSTRAP_CHUNK_DIR", "DUBANEVICS2026TOPOLOGICAL_N_JOBS", "BARSEQFIT_EXPORT",
     ):
         monkeypatch.delenv(name, raising=False)
     old = RunContext(
@@ -504,6 +505,22 @@ def loader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         seen["summary"].append((context, expected))
         return summaries[context.variant_name]
 
+    leaves_seen: list = []
+
+    def load_leaves(kind, state, context):
+        leaves_seen.append((kind, state, context))
+        index = list(STATE_OF_VARIANT.values()).index(state)
+        table = tmp_path / f"{state}_leaves.parquet"
+        pl.DataFrame(
+            {"peak_dna_sequence": [f"x{index}"], "is_synonymous": [index % 2 == 0]}
+        ).write_parquet(table)
+        return SimpleNamespace(
+            manifest=SimpleNamespace(scientific_id_sha256=f"{index + 8}" * 64),
+            artifacts={"leaves.parquet": table},
+        )
+
+    seen["leaves"] = leaves_seen
+    monkeypatch.setattr(peak_panels.processed, "load", load_leaves)
     monkeypatch.setattr(peak_panels, "load_pooled_scatter_product", load_pooled)
     monkeypatch.setattr(peak_panels, "load", load)
     settings = load_settings(context=_base())
@@ -513,8 +530,14 @@ def loader_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 def test_the_loader_reads_each_variant_from_its_own_root_and_checks_the_identity(loader_env) -> None:
     seen, pooled, summaries, settings, tmp = loader_env
     panels, ids = peak_panels.load_peak_panels(_base(tmp), settings)
-    assert list(panels) == list(VARIANTS) and list(ids) == list(VARIANTS)
+    assert list(panels) == list(VARIANTS)
+    assert list(ids) == [key for v in VARIANTS for key in (v, f"{v}/leaves")]
+    assert [(kind, state) for kind, state, _ in seen["leaves"]] == [
+        ("leaves", STATE_OF_VARIANT[v]) for v in VARIANTS
+    ]
     for index, variant in enumerate(VARIANTS):
+        assert panels[variant]["scatter"]["is_synonymous"].to_list() == [False, index % 2 == 0]
+        assert ids[f"{variant}/leaves"] == f"{index + 8}" * 64
         assert panels[variant]["diagnostics"] == {"variant": variant, "peak_count": index}
         assert panels[variant]["scatter"]["dna_sequence"].to_list() == ["wt", f"x{index}"]
         assert ids[variant] == f"{index + 4}" * 64
@@ -590,3 +613,44 @@ def test_the_builder_rebuilds_on_an_unverified_summary_instead_of_failing(monkey
     context = SimpleNamespace(variant_name="threshold=reflected_fdr=none")
     with pytest.raises(Rebuild):
         peak_panels.build_peak_panel_summary(context, {}, SimpleNamespace())
+
+
+# -- the synonymous flag ----------------------------------------------------------------
+
+
+def _flag_scatter() -> pl.DataFrame:
+    return pl.DataFrame(
+        {
+            "dna_sequence": ["a", "b", "c", "d"],
+            "is_peak": [True, True, True, False],
+        }
+    )
+
+
+def test_the_flag_is_joined_on_the_peak_sequence_and_nulls_and_non_peaks_are_false(caplog) -> None:
+    leaves = pl.DataFrame(
+        {
+            "peak_dna_sequence": ["a", "b", "c"],
+            "is_synonymous": [True, False, None],  # null: the root endpoint
+        }
+    )
+    with caplog.at_level("WARNING"):
+        out = peak_panels.with_synonymous_flag(_flag_scatter(), leaves, variant="v")
+    assert out["dna_sequence"].to_list() == ["a", "b", "c", "d"]
+    assert out["is_synonymous"].to_list() == [True, False, False, False]
+    assert out["is_synonymous"].dtype == pl.Boolean and out["is_synonymous"].null_count() == 0
+    assert not caplog.records
+
+
+def test_a_leaves_peak_set_that_differs_warns_with_both_counts_and_flags_the_intersection(
+    caplog,
+) -> None:
+    leaves = pl.DataFrame(
+        {"peak_dna_sequence": ["a", "z"], "is_synonymous": [True, True]}
+    )
+    with caplog.at_level("WARNING"):
+        out = peak_panels.with_synonymous_flag(_flag_scatter(), leaves, variant="v")
+    assert out["is_synonymous"].to_list() == [True, False, False, False]
+    assert len(out) == 4
+    message = " ".join(record.getMessage() for record in caplog.records)
+    assert "2 peaks" in message and "3" in message and "only the 1 in both" in message

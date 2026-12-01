@@ -14,10 +14,10 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ..analysis.describe import SUMMARY_COLUMNS
-from ..figures.labels import state_label
+from ..labels import state_label
 
 # The saved product columns keep their identity names; a reader sees the state labels of
-# ``figures/labels.py``. The order is that of ``SUMMARY_COLUMNS``.
+# ``labels.py``. The order is that of ``SUMMARY_COLUMNS``.
 _STATE_ORDER = (
     "full",
     "published",

@@ -91,9 +91,9 @@ def test_shipped_colorbar_and_hamming_settings():
         "full_tree_histogram": 0.9,
         "published_tree_histogram": 0.9,
         "candidate_tree_histogram": 0.9,
-        "study_tree_persistence_metrics": 0.9,
+        "published_tree_persistence_metrics": 0.9,
     }
     for figure_id, fraction in expected.items():
         assert figures["figures"][figure_id]["colorbar_x_fraction"] == fraction
-    metrics = figures["figures"]["study_tree_persistence_metrics"]
+    metrics = figures["figures"]["published_tree_persistence_metrics"]
     assert metrics["aa_hamming_color_scheme"] == "bluepurple"

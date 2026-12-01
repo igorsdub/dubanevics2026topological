@@ -2136,8 +2136,11 @@ def paper_quantity_keys() -> set[str]:
     for graph in ("full", "published", "candidate"):
         keys.add(f"{graph}_graph.peak_count")
         keys.add(f"{graph}_graph.vertex_count")
-        keys.add(f"{graph}_graph.functional_count")
-        keys.add(f"thresholds.{graph}_functional.value")
+        # The full graph has no functional threshold by design, so it has no
+        # functional count or functional-threshold row to require.
+        if graph != "full":
+            keys.add(f"{graph}_graph.functional_count")
+            keys.add(f"thresholds.{graph}_functional.value")
     keys.update(
         {
             "candidate_graph.nonfunctional_count",

@@ -1,6 +1,6 @@
 # Full-network component-persistence threshold check
 
-> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "+ FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
+> Naming: this document keeps its original wording. The current display names (Papkou, Topographer, "-FDR", bootstrapped, branch) and how they map to the internal state names are in [GLOSSARY.md](../GLOSSARY.md).
 
 This report records the full, unfiltered Papkou2023 component-persistence result
 and how the Candidate functional threshold is now obtained. The pair table and its

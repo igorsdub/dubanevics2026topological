@@ -9,6 +9,7 @@ count; the panel draws one hexagon mark per bin (a custom SVG path on
 from __future__ import annotations
 
 import math
+from typing import Any
 
 import altair as alt
 import numpy as np
@@ -18,6 +19,7 @@ import polars as pl
 # [-1, 1] box is ``sqrt(size)`` px wide, as for the built-in square.
 HEXAGON_PATH = "M0,-1L0.866,-0.5L0.866,0.5L0,1L-0.866,0.5L-0.866,-0.5Z"
 _SQRT3 = math.sqrt(3.0)
+_UNSET: Any = object()  # an axis left to the other layers (``None`` means no axis)
 
 
 def data_domain(values: np.ndarray, pad_fraction: float = 0.02) -> tuple[float, float]:
@@ -78,6 +80,8 @@ def hexbin_counts(
         .group_by("q", "r")
         .len()
         .rename({"len": "n_genotypes"})
+        # group_by order is unspecified; sorted bins make the spec (and its dataset hash) repeatable.
+        .sort("q", "r")
     )
     cx = radius * _SQRT3 * (counts["q"].to_numpy() + counts["r"].to_numpy() / 2.0)
     cy = radius * 1.5 * counts["r"].to_numpy()
@@ -99,21 +103,26 @@ def hexagon_marks(
     x_title: str,
     y_title: str,
     color: alt.Color,
+    x_axis: Any = _UNSET,
+    y_axis: Any = _UNSET,
+    clip: bool = False,
 ) -> alt.Chart:
     """One filled hexagon per bin; ``bins`` carries ``hx``, ``hy`` and ``n_genotypes``.
 
     ``x_field`` and ``y_field`` name the columns the hexagon centres are renamed to,
-    so a layered line or point sharing the axes uses the same field names.
+    so a layered line or point sharing the axes uses the same field names. ``x_axis`` and
+    ``y_axis`` pass the panel's axis definition on (layers that share axes must agree) and
+    ``clip`` cuts hexagons at the panel edge.
     """
     # Drawn slightly larger than the cell so antialiasing leaves no seam.
     size = (2.0 * radius_px * 1.03) ** 2
     frame = bins.rename({"hx": x_field, "hy": y_field})
     return (
         alt.Chart(frame)
-        .mark_point(shape=HEXAGON_PATH, size=size, filled=True, strokeWidth=0)
+        .mark_point(shape=HEXAGON_PATH, size=size, filled=True, strokeWidth=0, **({"clip": True} if clip else {}))
         .encode(
-            x=alt.X(f"{x_field}:Q", scale=x_scale, title=x_title),
-            y=alt.Y(f"{y_field}:Q", scale=y_scale, title=y_title),
+            x=alt.X(f"{x_field}:Q", scale=x_scale, title=x_title, **({} if x_axis is _UNSET else {"axis": x_axis})),
+            y=alt.Y(f"{y_field}:Q", scale=y_scale, title=y_title, **({} if y_axis is _UNSET else {"axis": y_axis})),
             color=color,
         )
     )

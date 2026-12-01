@@ -147,9 +147,8 @@ def test_load_settings_fills_panel_sizes_from_the_shared_keys():
     assert biology["tree"]["width"] == 420
     assert biology["tree"]["height"] == 250
     assert biology["persistence"]["width"] == 250
-    assert (
-        settings["tree_comparison"]["tree"]["width"] == 520
-    )  # override kept
+    # The comparison figure no longer overrides the shared tree size.
+    assert settings["tree_comparison"]["tree"]["width"] == 420
 
 
 def test_tree_panel_size_prefers_the_figure_override():
@@ -272,7 +271,7 @@ def test_palette_greys_match_the_configured_values(figures):
         assert "entropy_outside_color" not in table
     assert not hasattr(palette, "RIDGE_GREY")
     assert not hasattr(palette, "INACTIVE_RIDGE_GREY")
-    metrics = tables["study_tree_persistence_metrics"]
+    metrics = tables["published_tree_persistence_metrics"]
     assert tuple(metrics["horton_strahler_colors"]) == palette.HORTON_STRAHLER_COLORS
     # The scatter figure keeps black as the emphasis of its peaks (ADR 0012).
     assert tables["peak_uncertainty"]["peak_color"] == palette.EMPHASIS_BLACK
@@ -309,11 +308,15 @@ def test_no_grey_hex_literal_outside_the_palette_module():
     assert not offenders, offenders
 
 
-def test_linked_figure_uses_the_shared_count_bar_ticks(figures):
-    table = figures["figures"]
-    ticks = table["full_tree_persistence"]["count_legend_ticks"]
-    assert ticks == [1, 100, 10000]
-    assert table["linked_tree_persistence"]["count_legend_ticks"] == ticks
+def test_no_figure_sets_its_own_count_bar_ticks_or_length(figures):
+    """One bar for every tree: the shared tick set, length and title."""
+    for name, table in figures["figures"].items():
+        for key in ("count_legend_ticks", "legend_length"):
+            assert key not in table, (name, key)
+        assert "branch_count_title" not in table, name
+    rendering = figures["rendering"]
+    assert rendering["branch_count_title"] == "Sequences"
+    assert rendering["legend_length"] == 88
 
 
 def test_persistence_band_stops_where_the_diagonal_stops():

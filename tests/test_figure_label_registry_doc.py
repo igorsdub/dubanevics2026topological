@@ -119,13 +119,13 @@ FIGURE_CASES: dict[str, tuple[str, str, dict[str, Any], tuple[str, ...]]] = {
         {},
         ("_fake_topographer_tree",),
     ),
-    "study_tree_persistence_metrics": (
-        "test_study_metric_figure",
+    "published_tree_persistence_metrics": (
+        "test_published_metric_figure",
         "test_metric_figure_composes_three_shared_scale_tree_pair_rows",
         {},
         (),
     ),
-    "study_tree_persistence_biology": (
+    "published_tree_persistence_biology": (
         "test_biological_figure",
         "test_biology_figure_uses_maximum_only_overlays_and_no_count_legend",
         {},
@@ -140,6 +140,12 @@ FIGURE_CASES: dict[str, tuple[str, str, dict[str, Any], tuple[str, ...]]] = {
     "candidate_tree_bootstrap_biology": (
         "test_bootstrap_biology_figure",
         "test_biology_has_two_rows_with_titles_counts_and_a_legend",
+        {},
+        (),
+    ),
+    "candidate_tree_bootstrap_biology_left_histogram": (
+        "test_bootstrap_biology_figure",
+        "test_left_histogram_variant_asks_for_the_same_registry_keys_as_the_figure",
         {},
         (),
     ),
@@ -248,7 +254,6 @@ EXEMPT_MODULES = {"branch_decomposition_charts", "_count_labels"}
 # the seed overlay, which is not a quantity of the current registry. Tooltips carry
 # no format spec in any figure module.
 EXEMPT_FUNCTIONS = {
-    ("_charts", "horizontal_count_legend"),  # colour-bar count ticks
     ("leaf_swarm", "_overlap_note"),  # layout diagnostic, not a landscape quantity
     ("bootstrap_band_quantile_scan", "top_axis_ticks"),  # top-axis quantile ticks
     # Titles print a saved point value at the fixed three-decimal figure precision (and

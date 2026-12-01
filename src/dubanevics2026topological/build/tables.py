@@ -27,7 +27,7 @@ from ..analysis.component_persistence import (
 from ..analysis.produce_or_load import Checkpoint
 from ..landscape.full_population import load_full_network_fitness
 from ..landscape.selection import threshold_from_summary
-from ..provenance import upstream_identity
+from ..provenance import bootstrap_identity, upstream_identity
 from ..tables import export_component_persistence_table, export_tables
 from .analysis_stages import (
     EXPORTED_SUMMARY,
@@ -422,7 +422,7 @@ def build_manuscript_quantities(
         rows = build_rows(
             sources, config, git_commit=commit if isinstance(commit, str) else None
         )
-        if os.environ.get("FITNESSTREE_REQUIRE_PAPER_ROWS", "").strip():
+        if os.environ.get("DUBANEVICS2026TOPOLOGICAL_REQUIRE_PAPER_ROWS", "").strip():
             gaps = gap_paper_rows(rows)
             if gaps:
                 raise RuntimeError(
@@ -716,7 +716,7 @@ def build_bootstrap_smoothed_tree_tables(
     provenance = result.provenance
     stage = _stage(
         "bootstrap-smoothed-tree-tables",
-        settings={"bootstrap_checkpoint": upstream_identity(provenance)},
+        settings={"bootstrap_checkpoint": bootstrap_identity(provenance)},
         code=_build_sources(),
     )
     return _publish_stage_tables(
@@ -792,15 +792,24 @@ def cmd_candidate_band_comparison_table(
     from ..tables.candidate_band_comparison import (
         VARIANT,
         build_candidate_band_comparison,
+        publish_flat_tables,
     )
 
+    invoked_root = context.output_root
     if context.variant_name != VARIANT:
         context = RunContext(
             output_root=ROOT / "output" / "variants" / VARIANT,
             variant_name=VARIANT,
         )
-    for path in build_candidate_band_comparison(context):
+    written = build_candidate_band_comparison(context)
+    for path in written:
         print(f"Table: {_display_path(path)}")
+    # The table is built under its variant root; the namer and the tracked copies read
+    # <output>/tables/canonical, so the flat stems are published there too.
+    shelf = Path(invoked_root, "tables", "canonical")
+    if shelf.resolve() != Path(context.output_root, "tables", "canonical").resolve():
+        for path in publish_flat_tables(written, shelf):
+            print(f"Table: {_display_path(path)}")
     return 0
 
 

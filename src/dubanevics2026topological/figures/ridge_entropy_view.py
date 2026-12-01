@@ -21,7 +21,7 @@ import polars as pl
 from ..analysis.ridge_entropy import POPULATION_NAMES, RidgeEntropy
 from ._count_labels import count_label_text
 from .codon_entropy import MAX_ENTROPY
-from .labels import KEM_BRANCH, TCL_BRANCH
+from ..labels import KEM_BRANCH, TCL_BRANCH
 from .tree_persistence_view import STYLES
 
 POSITIONS = ("1", "2", "3")

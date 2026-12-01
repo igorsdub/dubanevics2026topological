@@ -35,7 +35,7 @@ STAMPS = (
 
 
 def _record(**extra: Any) -> dict[str, Any]:
-    return {"fingerprint": {"v": 1}, "artifacts": {"x": "h"}, **extra}
+    return {"fingerprint": {"config": {"v": 1}}, "artifacts": {"x": "h"}, **extra}
 
 
 def _variants(record: dict[str, Any]) -> list[dict[str, Any]]:

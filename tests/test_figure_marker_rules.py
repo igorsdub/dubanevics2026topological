@@ -19,9 +19,11 @@ from dubanevics2026topological.figures._charts import (
 
 ROOT = Path(__file__).parents[1]
 FIGURES = ROOT / "src" / "dubanevics2026topological" / "figures"
-# The two stop-codon crosses (``shape="x"``) are strokes, not fillable marks: they have
+# The stop-codon crosses (``shape="x"``) are strokes, not fillable marks: they have
 # no interior to leave hollow. Every other mark is filled.
-CROSS_FILES = {"_charts.py", "peak_rank.py"}
+CROSS_FILES = {"_charts.py", "peak_rank.py", "peak_uncertainty.py"}
+# No open-marker exception remains: the peak-pair fitness panel draws filled mid-grey circles.
+OPEN_CIRCLE_FILES: set[str] = set()
 
 
 def _sources():
@@ -32,22 +34,29 @@ def test_no_figure_module_draws_an_unfilled_mark_except_the_stop_crosses() -> No
     offenders = {
         name
         for name, text in _sources().items()
-        if re.search(r"filled\s*=\s*False", text) and name not in CROSS_FILES
+        if re.search(r"filled\s*=\s*False", text)
+        and name not in CROSS_FILES | OPEN_CIRCLE_FILES
     }
     assert offenders == set()
+    for name in OPEN_CIRCLE_FILES:
+        text = (FIGURES / name).read_text()
+        matches = list(re.finditer(r"filled\s*=\s*False", text))
+        assert len(matches) == 1  # the fitness panel's open circles only
+        assert "Open circles" in text[max(0, matches[0].start() - 300) : matches[0].start()]
     for name in CROSS_FILES:
         for match in re.finditer(r"filled\s*=\s*False", (FIGURES / name).read_text()):
             context = (FIGURES / name).read_text()[max(0, match.start() - 400) : match.start()]
             assert "stop_codon" in context  # only the stop cross is unfilled
 
 
-# The full-graph figures are the only ones that draw valleys: a filled ▼ on their
-# tree and persistence diagram (``full_tree_persistence.py``) and its legend entry
-# (``persistence_legend_layers(valley=True)`` in ``_charts.py``).
-VALLEY_FILES = {"full_tree_persistence.py", "_charts.py"}
+# The full-graph figures draw valleys: a filled ▼ on their tree and persistence
+# diagram (``full_tree_persistence.py``) and its legend entry
+# (``persistence_legend_layers(valley=True)`` in ``_charts.py``). The toy landscape
+# (``graph_tree_persistence.py``) draws only its global minimum as a filled ▼.
+VALLEY_FILES = {"full_tree_persistence.py", "_charts.py", "graph_tree_persistence.py"}
 
 
-def test_only_the_full_graph_figure_draws_a_valley_marker_or_legend_entry() -> None:
+def test_only_the_full_graph_and_toy_figures_draw_a_valley_marker_or_legend_entry() -> None:
     for name, text in _sources().items():
         if name in VALLEY_FILES:
             continue
@@ -122,7 +131,7 @@ def test_horton_strahler_order_is_one_orange_ramp_everywhere() -> None:
     assert lightness == sorted(lightness, reverse=True)  # order 4 is the darkest
     # The configured palette is the module's, for every figure that reads it.
     figures = tomllib.loads((ROOT / "config" / "figures.toml").read_text())
-    configured = figures["figures"]["study_tree_persistence_metrics"]
+    configured = figures["figures"]["published_tree_persistence_metrics"]
     assert tuple(configured["horton_strahler_colors"]) == colors
 
 

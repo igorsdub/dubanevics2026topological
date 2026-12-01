@@ -27,7 +27,7 @@ from dubanevics2026topological.threshold.classification_probability_scans import
 )
 
 from ._count_labels import fixed_label_text
-from .labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD
+from ..labels import PAPKOU_THRESHOLD, TOPOGRAPHER_THRESHOLD
 from .palette import ELDER_PROTECTED_ORANGE, SYNONYMOUS_GREEN
 
 FIGURE_ID = "functional_counts_vs_q"
@@ -311,7 +311,7 @@ def _method_stacked_figure(
                 ),
                 y=alt.Y(
                     "proportion:Q",
-                    title="Proportion of all genotypes",
+                    title="Proportion of all sequences",
                     scale=alt.Scale(domain=[0.0, y_max], nice=False, zero=True),
                     stack="zero",
                 ),
@@ -337,7 +337,7 @@ def _method_stacked_figure(
     ).resolve_scale(y="shared", color="shared")
     heading = _heading(
         appearance,
-        f"Functional, uncertain and non-functional genotypes against the {label} q",
+        f"Functional, uncertain and non-functional sequences against the {label} q",
     )
     if heading is not None:
         chart = chart.properties(title=alt.TitleParams(**heading))

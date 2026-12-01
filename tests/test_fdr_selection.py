@@ -133,25 +133,82 @@ def test_identity_records_cutoff_method_q_and_table_hash(snapshot):
     assert identity["functional_vertex_count"] == 2
 
 
-def test_loader_source_change_is_provenance_not_scientific_identity(
-    snapshot, monkeypatch
-):
+FORBIDDEN = ("provenance_sha256", "loader_sha256")
+
+
+def _keys(value) -> set[str]:
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            found.add(str(key))
+            found |= _keys(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found |= _keys(item)
+    return found
+
+
+def _forbidden(value) -> set[str]:
+    return {key for key in _keys(value) if key.endswith(FORBIDDEN)}
+
+
+def test_selection_source_and_fingerprint_carry_no_code_or_run_stamp(snapshot):
+    directory, _ = snapshot
+    settings = _settings(_write(directory))
+    source = cs.selection_source(settings)
+    fingerprint = cs.selection_fingerprint(settings)
+    selection = cs.resolve_candidate_selection(
+        settings, raw_fitness=FITNESS, wild_type="a"
+    )
+    assert not _forbidden(source)
+    assert not _forbidden(fingerprint)
+    assert not _forbidden(selection.source)
+    assert not _forbidden(cs.selection_identity(selection))
+    assert source["table_sha256"] == hashlib.sha256(
+        (directory / TABLE).read_bytes()
+    ).hexdigest()
+
+
+def test_record_bytes_do_not_change_selection_keys(snapshot):
     directory, _ = snapshot
     settings = _settings(_write(directory))
     before = (
-        cs.candidate_selection_fingerprint(settings),
-        cs.candidate_selection_source(settings),
-        cs.candidate_selection_identity(settings),
+        cs.selection_fingerprint(settings),
+        cs.selection_source(settings),
+        cs.selected_graph_identity(settings),
     )
-    monkeypatch.setattr(fdr, "loader_source_sha256", lambda: "changed")
+    record = directory / "provenance.json"
+    stamped = json.loads(record.read_text(encoding="utf-8"))
+    stamped["git_commit"] = "0123456789abcdef"
+    stamped["rendered_figure_sha256"] = {"figure": "ff" * 32}
+    record.write_text(json.dumps(stamped, indent=4), encoding="utf-8")
     after = (
-        cs.candidate_selection_fingerprint(settings),
-        cs.candidate_selection_source(settings),
-        cs.candidate_selection_identity(settings),
+        cs.selection_fingerprint(settings),
+        cs.selection_source(settings),
+        cs.selected_graph_identity(settings),
     )
+    assert before == after
+
+
+def test_a_different_table_hash_changes_selection_keys(snapshot):
+    directory, _ = snapshot
+    settings = _settings(_write(directory))
+    before = (cs.selection_fingerprint(settings), cs.selection_source(settings))
+    _write(
+        directory,
+        classes=[
+            "functional",
+            "functional",
+            "functional",
+            "non_functional",
+            "non_functional",
+            "non_functional",
+        ],
+    )
+    after = (cs.selection_fingerprint(settings), cs.selection_source(settings))
     assert before[0] != after[0]
     assert before[1] != after[1]
-    assert before[2] == after[2]
+    assert before[1]["table_sha256"] != after[1]["table_sha256"]
 
 
 def test_a_missing_snapshot_names_the_recipes(snapshot):
@@ -249,3 +306,14 @@ def test_missing_declaration_field_is_refused(snapshot):
     del settings["analysis"]["clamped"]["candidate_functional_threshold"]["q"]
     with pytest.raises(ValueError, match="Missing FDR keys.*q"):
         cs.resolve_candidate_selection(settings, raw_fitness=FITNESS, wild_type="a")
+
+
+def test_no_package_module_names_a_code_digest_or_run_stamp_as_key_material():
+    root = Path(cs.__file__).resolve().parents[1]
+    offenders = [
+        str(path.relative_to(root))
+        for path in root.rglob("*.py")
+        if any(name in path.read_text(encoding="utf-8") for name in FORBIDDEN)
+        and "checkpoint_identity.py" not in path.name
+    ]
+    assert offenders == []
